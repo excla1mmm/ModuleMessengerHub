@@ -70,6 +70,11 @@
 - AI Supervisor source (3b-4) read only `/status`; superseded by the entry above (reads `/workers` again).
 
 ### Fixed
+- Notification texts followed the console language, not the station interface language: Hub workers are
+  module CLI processes, so Core picked `SSHLanguage` (`en` on the test station) while the web interface was
+  Russian. The delivery worker now sets Core's `PREFERRED_LANG_WEB` flag as the first statement of `start()`,
+  so texts come from `Messages/*.php` in `WebAdminLanguage`. The language is read once per process: after
+  changing the interface language the Hub workers must be restarted (README, EGOR-80).
 - Stage 3b-3 (station acceptance): the notifications list shows the `api_incompatible` source state
   («update the module») as a yellow informational label, not red. The collector drops Core's token cache once
   after its first key sync, so a package update no longer leaves the new `/status` paths answered with 401
