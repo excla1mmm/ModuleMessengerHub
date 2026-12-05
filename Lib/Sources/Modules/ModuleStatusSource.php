@@ -19,7 +19,8 @@ use Modules\ModuleMessengerHub\Lib\Sources\SourceInterface;
  *    (min version 1.120) -> reader `status`;
  *  - ModuleAISupervisor: `GET /workers` -> AiWorkerStateSource;
  *  - ModuleCloudAISupervisor: `GET /runtime` -> CloudAiRuntimeSnapshot;
- *  - ModuleLocalSpeechToText: `GET /workers` (+ `GET /jobs` for the backlog) -> LocalSttSnapshot.
+ *  - ModuleLocalSpeechToText: `GET /workers` (+ `GET /jobs` for the backlog) -> LocalSttSnapshot,
+ *    and `GET /workers:modelStatus` (EGOR-76) for the GigaAM v4 rollout cause.
  * The three modules do not ship `/status`; the hub never writes to them and never reads their tables.
  *
  * One class, one config entry per kind of problem (ModuleStatusSource::PROFILES):
@@ -35,7 +36,10 @@ use Modules\ModuleMessengerHub\Lib\Sources\SourceInterface;
  *    worker_offline, 0 for billing), which suppresses a worker blinking offline/online;
  *  - a 404 on the resource means the installed module version is older than the contract:
  *    availability `api_incompatible`, no events, no log noise, and the cursor is re-baselined once the
- *    module is updated (Collector).
+ *    module is updated (Collector). A 405 (an unknown custom method, e.g. `workers:modelStatus` on an
+ *    older LocalSTT) is reported by the REST client as `api_not_found` and lands in the same state;
+ *  - a snapshot issue without its own `since` (the model status has no onset time) is dated by the hub
+ *    at the first observation of the episode and keeps that time while the issue persists.
  *
  * One source (= one wizard scenario) per kind of problem; each polls once a minute and handles only
  * its own codes.
@@ -44,6 +48,8 @@ final class ModuleStatusSource implements SourceInterface
 {
     public const string SOURCE_LOCAL_STT_WORKERS = 'local_stt.workers';
     public const string SOURCE_LOCAL_STT_BACKLOG = 'local_stt.backlog';
+    public const string SOURCE_LOCAL_STT_MODEL_PAUSED = 'local_stt.model_paused';
+    public const string SOURCE_LOCAL_STT_MODEL_WAIT = 'local_stt.model_wait';
     public const string SOURCE_CLOUD_STT_INCIDENTS = 'cloud_stt.incidents';
     public const string SOURCE_CLOUD_STT_PAUSED = 'cloud_stt.paused';
     public const string SOURCE_CLOUD_AI_PAUSED = 'cloud_ai.paused';
@@ -54,6 +60,10 @@ final class ModuleStatusSource implements SourceInterface
     public const string EVENT_LOCAL_STT_WORKER_ONLINE = 'local_stt.worker_online';
     public const string EVENT_LOCAL_STT_BACKLOG = 'local_stt.backlog_no_workers';
     public const string EVENT_LOCAL_STT_BACKLOG_RESOLVED = 'local_stt.backlog_resolved';
+    public const string EVENT_LOCAL_STT_TRANSITION_PAUSED = 'local_stt.transition_paused';
+    public const string EVENT_LOCAL_STT_TRANSITION_RESUMED = 'local_stt.transition_resumed';
+    public const string EVENT_LOCAL_STT_MODEL_WAIT = 'local_stt.model_wait';
+    public const string EVENT_LOCAL_STT_MODEL_WAIT_RESOLVED = 'local_stt.model_wait_resolved';
     public const string EVENT_CLOUD_STT_INCIDENT = 'cloud_stt.incident';
     public const string EVENT_CLOUD_STT_INCIDENT_RESOLVED = 'cloud_stt.incident_resolved';
     public const string EVENT_CLOUD_STT_PAUSED = 'cloud_stt.paused';
@@ -74,6 +84,7 @@ final class ModuleStatusSource implements SourceInterface
     public const string READER_CLOUD_AI_RUNTIME = 'cloud_ai_runtime';
     public const string READER_LOCAL_STT_WORKERS = 'local_stt_workers';
     public const string READER_LOCAL_STT_BACKLOG = 'local_stt_backlog';
+    public const string READER_LOCAL_STT_MODEL = 'local_stt_model';
 
     /** source id => profile config; one source per kind of problem. */
     private const array PROFILES = [
@@ -104,6 +115,43 @@ final class ModuleStatusSource implements SourceInterface
                     'recovery' => self::EVENT_LOCAL_STT_BACKLOG_RESOLVED,
                     'severity' => HubEvent::SEVERITY_CRITICAL,
                     'debounce' => 0,
+                ],
+            ],
+        ],
+        self::SOURCE_LOCAL_STT_MODEL_PAUSED => [
+            'module' => 'ModuleLocalSpeechToText',
+            'reader' => self::READER_LOCAL_STT_MODEL,
+            'paths' => [LocalSttSnapshot::MODEL_STATUS_API_PATH],
+            // /workers:modelStatus exists only in ModuleLocalSpeechToText EGOR-76 (not released yet):
+            // an older module answers 405, which the client reports as api_not_found -> api_incompatible.
+            // TODO(release): set min_version to the first LocalSTT release that serves workers:modelStatus.
+            'min_version' => '',
+            'rules' => [
+                [
+                    // the module pauses the GigaAM v4 rollout after an automatic rollback; the v3 model
+                    // keeps working, so this is a warning and disappears when the administrator resumes
+                    'code' => LocalSttSnapshot::CODE_TRANSITION_PAUSED,
+                    'event' => self::EVENT_LOCAL_STT_TRANSITION_PAUSED,
+                    'recovery' => self::EVENT_LOCAL_STT_TRANSITION_RESUMED,
+                    'severity' => HubEvent::SEVERITY_WARNING,
+                    'debounce' => 0,
+                ],
+            ],
+        ],
+        self::SOURCE_LOCAL_STT_MODEL_WAIT => [
+            'module' => 'ModuleLocalSpeechToText',
+            'reader' => self::READER_LOCAL_STT_MODEL,
+            'paths' => [LocalSttSnapshot::MODEL_STATUS_API_PATH],
+            'min_version' => '',
+            'rules' => [
+                [
+                    // jobs are not issued at all while no online worker has v4 loaded: critical. The
+                    // 120 s debounce hides a worker restarting to load the model; a real stall lasts.
+                    'code' => LocalSttSnapshot::CODE_WAIT_FOR_MODEL,
+                    'event' => self::EVENT_LOCAL_STT_MODEL_WAIT,
+                    'recovery' => self::EVENT_LOCAL_STT_MODEL_WAIT_RESOLVED,
+                    'severity' => HubEvent::SEVERITY_CRITICAL,
+                    'debounce' => 120,
                 ],
             ],
         ],
@@ -323,7 +371,9 @@ final class ModuleStatusSource implements SourceInterface
             $entry['episode_since'] = (int)($previous['episode_since'] ?? $previous['since'] ?? $issue['since']);
             $entry['episode_tag'] = (string)($previous['episode_tag'] ?? '');
             $entry['severity'] = $issue['severity'];
-            $entry['since'] = $issue['since'];
+            // a snapshot with no module-side onset time (the GigaAM v4 model status) keeps the time the
+            // episode was first observed instead of moving with every poll
+            $entry['since'] = $issue['since'] > 0 ? $issue['since'] : (int)($previous['since'] ?? 0);
             $entry['last_seen'] = $now;
             $entry['first_seen'] = (int)($previous['first_seen'] ?? $now);
             $entry['pending'] = (bool)($previous['pending'] ?? false);
@@ -375,6 +425,12 @@ final class ModuleStatusSource implements SourceInterface
      */
     private static function startEpisode(array $issue, int $now, bool $announced, string $tag): array
     {
+        if (max(0, (int)($issue['since'] ?? 0)) === 0) {
+            // the module gives no onset time: date the episode from the first observation so the
+            // payload and the dedupe key are stable for the whole episode
+            $issue['since'] = $now;
+        }
+
         return $issue + [
             'first_seen' => $now,
             'last_seen' => $now,
@@ -460,6 +516,9 @@ final class ModuleStatusSource implements SourceInterface
                     $now
                 ),
                 self::READER_LOCAL_STT_BACKLOG => $this->readLocalSttBacklog($context, $now),
+                self::READER_LOCAL_STT_MODEL => LocalSttSnapshot::modelStatusSnapshot(
+                    $context->rest->get(LocalSttSnapshot::MODEL_STATUS_PATH)
+                ),
                 default => throw new SourceException('api_bad_response'),
             };
         } catch (SourceException $exception) {

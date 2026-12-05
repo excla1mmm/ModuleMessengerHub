@@ -48,6 +48,10 @@
   because Core's `waitUserEvent()` never returns while AMI is alive: the last missed call of a quiet evening
   waited for the next call. `AmiSourceTicker` now ticks from the AMI idle callback (`setOnIdleCallback`, 1 s,
   Core 2026.1+, re-registered on every reconnect) and on the WorkerSafeScriptsCore ping (fallback for older Core).
+- An HTTP 405 from a module resource is treated like a 404 (`api_not_found`): the hub sends GET only, so
+  "method not allowed" means the installed module version does not serve that route. LocalSTT before EGOR-76
+  answers 405 on `workers:modelStatus`, and the two GigaAM v4 sources now stay `api_incompatible` (an
+  informational «update the module» state) instead of a red error.
 
 ### Changed
 - Stage 3b-6 (station acceptance, docs only): hub 6.7 with AI Supervisor, Cloud AI Supervisor and Local STT
@@ -92,6 +96,17 @@
   scratch files only when they exist (no `SHUTDOWN-ERROR` with a temp path when a worker is stopped).
 
 ### Added
+- GigaAM v4 stop reason for Local STT (EGOR-80, part 2; against ModuleLocalSpeechToText
+  `fix/egor-76-release-blockers`): two new sources read `GET …/module-local-speech-to-text/workers:modelStatus`
+  (it lives on the `/workers` resource, so the hub key needs the same `admin` path `/workers`; Core strips the
+  `:method` suffix before the key check) and emit `local_stt.transition_paused` / `…transition_resumed`
+  (`transition.paused = true` with `reason = "auto_rollback"`, warning) and `local_stt.model_wait` /
+  `…model_wait_resolved` (`wait_for_model = true`: only workers without v4 support are online and jobs are not
+  issued; critical, 120 s debounce). The message names the platform (macOS / Linux (Docker) / Windows); the
+  contract has no worker ids, names or addresses. An older module (404/405, or an answer without `platforms`)
+  stays silent as `api_incompatible`, and `/workers` + `/jobs` keep working. When the module gives no onset
+  time, the hub dates the episode from its first observation. 14 new keys in all 29 locales; fixtures and
+  `Tests/check-status-sources.php`.
 - Conditions of status scenarios (step 2 of the wizard): «Notify on recovery» (the recovery event type in the
   rule's event types), minimal importance for Cloud STT incidents (`min_severity`; the recovery of an incident follows
   the importance of the incident), and pause reasons of Cloud AI by group (`filters.reasons`, validated by the Rules

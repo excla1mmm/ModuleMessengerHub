@@ -353,6 +353,7 @@ interface SourceInterface
 | ModuleCloudAISupervisor | `cloud_ai.paused` / `cloud_ai.resumed` | `GET …/module-cloud-ai-supervisor/runtime` (с первого релиза, v1.2): `pause.paused`, `pause.pause_reason` (= `ref`), `pause.paused_at` (= `since`), `summary.analysis_pending` (счётчик) | ✅ `read` на `/runtime` (`RestRequestContext::isAdministrator` принимает `read` для GET) | `<source>:processing_paused:<reason>:<episode since>` | 3b-5 ✅ |
 | ModuleLocalSpeechToText | `local_stt.worker_offline` (+ `…_online`) | `GET …/module-local-speech-to-text/workers` (`id`, `status`, `last_seen`, `created_at`): офлайн = статус не `online` или `last_seen` старше 900 с (`STTWorker::markStaleOffline`); `ref` = первые 12 hex `sha256("ModuleLocalSpeechToText:<id>")` | ⚠️ модуль требует `admin` на `/workers` для ключа: ключ хаба получает `admin` ровно на этот путь (Plan/07) | `<source>:worker_offline:<ref>:<episode since>`, `since` = `last_seen` (нет — `created_at`) | 3b-5 ✅ |
 | ModuleLocalSpeechToText | `local_stt.backlog_no_workers` (+ `…_resolved`) | `/workers` (как выше) и, только пока ни один воркер не онлайн, `GET …/module-local-speech-to-text/jobs?status=pending&limit=1` (число задач — `pagination.total_items`; самая старая — вторым запросом `offset=total-1`, список идёт по `id` по убыванию): есть ждущие задачи и нет онлайн-воркера ≥ 600 с, `ref = queue`, `since` = max(последний `last_seen`, `created_at` самой старой ждущей задачи) | ⚠️ `admin` ровно на `/workers` и `/jobs` | `<source>:backlog_no_workers:queue:<episode since>` | 3b-5 ✅ |
+| ModuleLocalSpeechToText | `local_stt.transition_paused` (+ `…_resumed`), `local_stt.model_wait` (+ `…_resolved`) | `GET …/module-local-speech-to-text/workers:modelStatus` (только EGOR-76, custom-метод ресурса `/workers`): `data.platforms.{macos,linux,windows}` с `transition.paused`/`transition.reason` и `wait_for_model`; `ref` = платформа | ⚠️ `admin` на базовый путь `/workers`: ядро отрезает суффикс `:modelStatus` до проверки ключа (`ApiKeyPermissionChecker::extractBasePath`) | `<source>:<code>:<platform>:<episode since>`; времени начала в контракте нет — `since` = первое наблюдение хаба | EGOR-80 (ждёт релиз LocalSTT) |
 | ModuleCloudSpeechToText | `cloud_stt.incident` (+ `…_resolved`), `cloud_stt.paused` / `cloud_stt.resumed` | `GET …/module-cloud-speech-to-text/status` (с 1.120): `incident_open` (ref = публичный id инцидента) и `processing_paused` (ref `user`/`maintenance`/`recovery_blocked`) | ✅ `read` только на `/status` | `<source>:<code>:<ref>:<episode since>`, подтверждённый инцидент не алертит повторно | 3b-1 ✅; единственный модуль с `/status` (решение 23.11.2026) |
 | ModuleVoiceAgent | `voice_agent.callback_request` | `GET /pbxcore/api/v3/module-voice-agent/callbacks` — новые заявки на перезвон | ✅ `read` | `va_callback:{id}` | 1 ✅ (1.3) |
 | ModuleVoiceAgent | `voice_agent.runtime_down/up` | `GET …/module-voice-agent/runtime` (`health`, `agents`) | ✅ `read` | `va_runtime:{state}:{since}` | 1 ✅ (1.3) |
@@ -422,7 +423,7 @@ interface SourceInterface
 | Cloud STT | `GET …/module-cloud-speech-to-text/status` (с 1.120) | `read` | `ModuleStatusSource::snapshot()` |
 | ИИ Супервайзер | `GET …/module-ai-supervisor/workers` | `read` | `AiWorkerStateSource` |
 | Cloud AI Supervisor | `GET …/module-cloud-ai-supervisor/runtime` | `read` | `CloudAiRuntimeSnapshot` |
-| Local STT | `GET …/module-local-speech-to-text/workers`, `…/jobs` | **`admin`** на эти два пути | `LocalSttSnapshot` |
+| Local STT | `GET …/module-local-speech-to-text/workers`, `…/jobs`, `…/workers:modelStatus` | **`admin`** на `/workers` и `/jobs` (custom-метод `workers:modelStatus` покрыт базовым `/workers`) | `LocalSttSnapshot` |
 
 Форма `/status` Cloud STT (`PBXApiResult.data`):
 
@@ -453,6 +454,8 @@ interface SourceInterface
 |---|---|---|---|
 | `local_stt.workers` | Local STT | `worker_offline` → `local_stt.worker_offline` / `local_stt.worker_online` | Сбой воркеров распознавания |
 | `local_stt.backlog` | Local STT | `backlog_no_workers` → `local_stt.backlog_no_workers` / `local_stt.backlog_resolved` | Очередь распознавания без воркеров |
+| `local_stt.model_paused` | Local STT | `transition_paused` → `local_stt.transition_paused` / `local_stt.transition_resumed` | Переход на GigaAM v4 приостановлен |
+| `local_stt.model_wait` | Local STT | `wait_for_model` → `local_stt.model_wait` / `local_stt.model_wait_resolved` | Задания стоят: нет воркера с GigaAM v4 |
 | `cloud_stt.incidents` | Cloud STT | `incident_open` → `cloud_stt.incident` / `cloud_stt.incident_resolved` | Инциденты облачного распознавания |
 | `cloud_stt.paused` | Cloud STT | `processing_paused` → `cloud_stt.paused` / `cloud_stt.resumed` | Пауза облачного распознавания |
 | `cloud_ai.paused` | Cloud AI Supervisor | `processing_paused` → `cloud_ai.paused` / `cloud_ai.resumed` (`not_configured` игнорируется) | Пауза облачного анализа |
@@ -516,17 +519,33 @@ Router сравнивает его с `subject.module_status.ref` событий
   — как в курсорах эпохи `/status`. Имена, адреса и ключи воркеров, `call_id` задач в снимок не попадают.
   `backlog_no_workers`: ждущие задачи есть, онлайн-воркеров нет ≥ 600 с. Если `since` в эпизоде сдвигается,
   это тот же инцидент (правило «движущегося `since`» выше).
+- **Local STT, переход на GigaAM v4 (EGOR-80)**: `GET …/workers:modelStatus` — custom-метод ресурса `/workers`
+  (появился в ветке `fix/egor-76-release-blockers`, MR !25; в релизах до неё метода нет). Ответ —
+  `data.platforms.{macos,linux,windows}`, у платформы `selected_model_id`, `transition.{state,paused,reason,activated}`
+  и `wait_for_model`; данных о воркерах (id, имена, адреса, ключи, пути) в контракте нет.
+  `transition.paused = true` **и** `transition.reason = "auto_rollback"` → `transition_paused` (warning: v3
+  продолжает работать, сообщение — «переход приостановлен после автоотката»); пауза с другой причиной
+  (`manual`) события не даёт. `wait_for_model = true` → `wait_for_model` (critical: заданий нет вовсе,
+  debounce 120 с скрывает перезапуск воркера с загрузкой модели). `ref` = платформа, в тексте — человеческое
+  имя платформы (macOS / Linux (Docker) / Windows), сырой код — только в подсказке. Времени начала в контракте
+  нет: `since` эпизода — первое наблюдение хаба, и он не сдвигается на каждом опросе. Оба источника читают один
+  ответ и каждый объявляет только свой код; восстановление — исчезновение пары, `info`.
 - **Cloud AI**: `/runtime` → `pause.paused = true` и непустая `pause.pause_reason` дают один `processing_paused`
   с `ref` = причина и `since` = `paused_at`; серьёзность по причине (см. выше), `not_configured` игнорируется,
   неизвестная причина проходит со `warning`. Счётчик `jobs_waiting` = `summary.analysis_pending`, если он есть.
   Баланс, модель и лимиты не читаются.
-- **Доступность при старом модуле**: 404 на ресурсе → `api_incompatible` (в интерфейсе — «Нужно обновить
+- **Доступность при старом модуле**: 404 (или 405 на custom-методе: ядро отвечает «Method not allowed», когда
+  установленная версия модуля метода не знает; клиент приводит 405 к `api_not_found`) на ресурсе →
+  `api_incompatible` (в интерфейсе — «Нужно обновить
   модуль», `settings:getSources` отдаёт `update_to`; минимальная версия задана только у Cloud STT — 1.120,
   у остальных пусто), курсор сбрасывается, ошибок в лог нет; после обновления модуля — тихий базлайн.
-  403 на ресурсе при исправном ключе (после самолечения ключа) → `api_forbidden` («Модуль не даёт доступа к данным»).
+  Ответ без `platforms` (старая сборка LocalSTT под тем же путём) — тот же `api_incompatible`, а не ошибка и
+  не «восстановление». 403 на ресурсе при исправном ключе (после самолечения ключа) → `api_forbidden`
+  («Модуль не даёт доступа к данным»).
 - Ключ хаба (Plan/07): `read` на ресурсах источников (у ИИ Супервайзера `/calls` и `/workers`, у Cloud AI `/runtime`,
-  у Cloud STT `/status`), **`admin` ровно на `/workers` и `/jobs` Local STT**, привязан к localhost. Шаблоны — `Lib/Routing/Templates/ModuleStatusTemplate.php`
-  (коды и причины переводятся в человеческий текст, счётчики и время — в заметках).
+  у Cloud STT `/status`), **`admin` ровно на `/workers` и `/jobs` Local STT** (`workers:modelStatus` живёт на
+  `/workers`, и ядро проверяет ключ по базовому пути), привязан к localhost. Шаблоны — `Lib/Routing/Templates/ModuleStatusTemplate.php`
+  (коды и причины переводятся в человеческий текст, платформа — отдельной строкой, счётчики и время — в заметках).
 
 Кандидаты следующих версий (сторонние/другие модули MIKO, только при наличии читаемого API):
 ModuleBackup (сбой резервной копии), ModuleGetSsl (не продлён сертификат), ModuleVPN (туннель упал),
