@@ -47,6 +47,11 @@ notifications to **Telegram** and **MAX**.
 
 The module does not change MikoPBX Core or other modules: it only reads their data.
 
+Notification texts come from the module's language catalogs in the station's web interface language
+(`WebAdminLanguage`, "Settings → General → Web interface language"). The language is read by the module
+workers at start-up, so after changing it restart the Hub workers (restart the module or the PBX) —
+otherwise notifications keep arriving in the previous language until the restart.
+
 ## Connect a Telegram bot (administrator)
 
 1. Create a bot in Telegram via **@BotFather** (`/newbot`) and copy the token.

@@ -68,6 +68,28 @@ id-курсор опроса `core.toll_fraud`. Вопрос к ядру: объ
 администратор правит список. Вопрос к ядру: отдавать ли страну/национальный код (например, из настроек
 языка/региона), чтобы хаб подставлял домашние префиксы сам.
 
+**Q26. Состояние перехода LocalSTT на GigaAM v4 не отдаётся публичным REST API (EGOR-80).** Ветка
+`fix/egor-76-release-blockers` (MR !25, HEAD `670fbfd`) хранит переход в настройках модуля:
+`GigaAmUpgrade::pausedPlatforms()` / `autoRolledBackPlatforms()` (пауза с `reason = auto_rollback`),
+`activated`, `gigaam_v4_state`/`gigaam_v4_revision` воркера. Наружу это видно только в админском
+кабинете (`IndexViewService`: `gigaamUpgradePaused`, `gigaamUpgradeAutoRollback`, `gigaamUpgradeNotices`)
+и в контракте воркера (`claimJob` принимает `gigaam_v4_state`, отвечает `prepare_model`/`wait_for_model`;
+`GET /worker-processing-settings` доступен только ключу воркера). Публичный REST v3 администратора
+отдаёт лишь `/workers` (`status`, `last_seen`, `model`, `capabilities` — в т. ч. `gigaam-v4-upgrade`,
+`compatible`) и `/jobs` (`status`). Ни выбранная модель платформы, ни пауза `auto_rollback`, ни
+`wait_for_model` в них нет. Поэтому хаб не может отличить «переход приостановлен после автоотката» и
+«онлайн только воркеры без поддержки v4 — задания не выдаются» от обычной очереди, не выдумывая
+семантику по `model` (он фиксируется при регистрации воркера и устаревает) или по `capabilities`
+(воркер без `gigaam-v4-upgrade` нормален, пока платформа на v3). Менять модуль-источник ради хаба
+нельзя (правило 2), поэтому причинные события `local_stt.*` отложены до публичного поля в REST API
+LocalSTT; до этого хаб шлёт только `backlog_no_workers` (очередь растёт и ни один воркер не онлайн).
+Нужен ответ владельца: (а) LocalSTT публикует read-ресурс (например, расширить `/workers` полями
+`selected_model_id`, `transition.paused`, `transition.reason`, `transition.activated` или отдельный
+`GET /status`), после чего хаб добавляет причинные уведомления; (б) принять, что в этом релизе
+причина остановки STT в мессенджеры не уходит, а порядок — в следующей версии источника.
+2026-12-05: владелец снял с EGOR-80 п. 1 (закрытые сигналы AISupervisor), в задаче остаётся только
+этот п. 2; его реализация ждёт ответа по (а)/(б).
+
 **Q9 — решён 21.11.2026 на тестовом боте (этап 3d).** Подтверждено живым MAX:
 
 - «бот удалён из группы» → `POST /messages` **404** `{"code":"error.not.found"}` → `recipient_gone`,
