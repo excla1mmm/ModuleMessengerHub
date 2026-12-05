@@ -1325,4 +1325,60 @@ check(
     'template: the waiting-for-model sentence with the platform'
 );
 
+// recovery wording (EGOR-80 review): the pair also disappears when the administrator keeps v3 by hand
+// (LocalSTT GigaAmUpgrade::manualSelection turns the pause into reason `manual`) and when every worker
+// of the platform goes offline (GigaAmUpgrade::noOnlineWorkerHasV4 is false without online workers).
+// The recovery must not claim "the rollout resumed" or "a worker loaded the model" in those cases.
+$pauseCursor = ['issues' => ['transition_paused|linux' => [
+    'code' => 'transition_paused', 'ref' => 'linux', 'severity' => 'warning', 'since' => $t - 600,
+    'first_seen' => $t - 600, 'last_seen' => $t - 60, 'pending' => false, 'announced' => true,
+    'episode_since' => $t - 600, 'episode_tag' => '',
+]], 'closed' => [], 'state' => 'degraded', 'counters' => []];
+$pauseGone = $profileModelPause === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelPause,
+    LocalSttSnapshot::modelStatusSnapshot(statusFixture('local-stt-model-manual-pause')),
+    $pauseCursor,
+    $t
+);
+$resumedEvent = $pauseGone?->events[0] ?? null;
+check(
+    $resumedEvent?->eventType === 'local_stt.transition_resumed' && count($pauseGone?->events ?? []) === 1,
+    'model status: a manual pause replacing the auto rollback one closes the episode'
+);
+$renderedResumed = $resumedEvent === null ? null : $templates->forEvent($resumedEvent->eventType)?->render($resumedEvent, $context);
+$resumedText = implode(' ', $renderedResumed?->lines ?? []) . ' ' . ($renderedResumed?->title ?? '');
+check(
+    in_array('Пауза перехода на GigaAM v4 после автоотката снята: переход возобновлён или модель выбрана вручную', $renderedResumed?->lines ?? [], true)
+    && in_array('Платформа: Linux (Docker)', $renderedResumed?->lines ?? [], true),
+    'template: the pause recovery names both outcomes and the platform'
+);
+check(!str_contains($resumedText, 'Переход на GigaAM v4 возобновлён'), 'template: the pause recovery does not claim the rollout resumed');
+
+$waitAnnounced = ['issues' => ['wait_for_model|windows' => [
+    'code' => 'wait_for_model', 'ref' => 'windows', 'severity' => 'critical', 'since' => $t - 600,
+    'first_seen' => $t - 600, 'last_seen' => $t - 60, 'pending' => false, 'announced' => true,
+    'episode_since' => $t - 600, 'episode_tag' => '',
+]], 'closed' => [], 'state' => 'down', 'counters' => []];
+// all Windows workers went offline: the module reports wait_for_model = false for the platform
+$allOffline = statusFixture('local-stt-model-ok');
+$waitGone = $profileModelWait === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelWait,
+    LocalSttSnapshot::modelStatusSnapshot($allOffline),
+    $waitAnnounced,
+    $t
+);
+$waitResolved = $waitGone?->events[0] ?? null;
+check($waitResolved?->eventType === 'local_stt.model_wait_resolved', 'model status: wait_for_model false closes the wait episode');
+$renderedResolved = $waitResolved === null ? null : $templates->forEvent($waitResolved->eventType)?->render($waitResolved, $context);
+$resolvedText = implode(' ', $renderedResolved?->lines ?? []) . ' ' . ($renderedResolved?->title ?? '');
+check(
+    in_array('Задания больше не ждут воркера с GigaAM v4: модель загружена, выбрана другая модель или воркеры платформы не в сети', $renderedResolved?->lines ?? [], true)
+    && in_array('Платформа: Windows', $renderedResolved?->lines ?? [], true),
+    'template: the wait recovery names every way the wait ends and the platform'
+);
+check(
+    !str_contains($resolvedText, 'загрузил модель') && !str_contains($resolvedText, 'снова выдаются'),
+    'template: the wait recovery does not claim jobs are issued again'
+);
+
 finish('module status sources OK');
