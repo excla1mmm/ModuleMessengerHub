@@ -24,6 +24,15 @@ use Modules\ModuleMessengerHub\Lib\Sources\SourceInterface;
  * the evidence quotes (only evidence_count). For every NEW id the source fetches the record
  * endpoint /calls/{id} once and takes up to 3 evidence quotes with start_ms/end_ms timecodes
  * (indicators.evidence); a failing detail fetch degrades to an event without quotes.
+ *
+ * Signal visibility belongs to ModuleAISupervisor (EGOR-77): the hub key has `read` only, so the
+ * module projects the result for a viewer without signal groups. A closed signal's key, title,
+ * counters and hits never reach this source, `list_view` may arrive empty or recounted, the
+ * attention queue may lose a call only a closed signal raised, `indicators.evidence` may be
+ * absent and `summary` may be empty or a placeholder. All of that is normal: an empty `list_view`
+ * yields no reasons, a missing evidence list yields no quotes, a vanished call yields nothing (the
+ * source has no attention "recovery"), and a row whose visible content is entirely empty is skipped
+ * instead of becoming an empty notification. The source never reads `signal_hits`/`signal_reviews`.
  * Employees (number -> user_id/name) are resolved through the internal-number map built from
  * Core models (Plan/11 Q12); the map is injected by the registry, the class stays Core-free.
  */
@@ -183,6 +192,10 @@ final class AiAttentionCallSource implements SourceInterface
      * call date/time, duration, reasons, quality score, summary, up to 3 evidence quotes with
      * timecodes, call_id = linkedid.
      *
+     * Returns null when nothing about the call is visible to this key (EGOR-77 projection): no
+     * summary, reasons, quotes or scores. Such a row is marked as processed by buildBatch and never
+     * becomes an "empty" notification, and it is never retried.
+     *
      * @param array<string, mixed> $item list item
      * @param array<string, mixed> $detail record endpoint response (optional)
      * @param array<string, array{user_id: ?int, name: string}> $employeeMap
@@ -195,6 +208,17 @@ final class AiAttentionCallSource implements SourceInterface
         }
         $listResult = is_array($item['ai_result'] ?? null) ? $item['ai_result'] : [];
         $detailResult = is_array($detail['ai_result'] ?? null) ? $detail['ai_result'] : [];
+        $summary = trim((string)($listResult['summary'] ?? ''));
+        $reasons = self::reasons($listResult['list_view'] ?? []);
+        // Only the record's own evidence quotes: signal_hits/signal_reviews belong to the per-signal
+        // visibility of ModuleAISupervisor and are never forwarded (EGOR-80).
+        $quotes = self::quotes($detailResult, $detail);
+        $quality = $listResult['quality_score'] ?? null;
+        $risk = $listResult['risk_score'] ?? null;
+        $qualityV2 = self::qualityV2Scores($item);
+        if ($summary === '' && $reasons === [] && $quotes === [] && $quality === null && $risk === null && $qualityV2 === []) {
+            return null; // nothing visible for this key: no empty notification
+        }
         $direction = self::direction($item);
         $clientNumber = match ($direction) {
             'outgoing' => (string)($item['dst_num'] ?? ''),
@@ -226,22 +250,22 @@ final class AiAttentionCallSource implements SourceInterface
                     'attention' => [
                         'ref_id' => $refId,
                         'analysis_status' => (string)($item['analysis_status'] ?? ''),
-                        'summary' => (string)($listResult['summary'] ?? ''),
+                        'summary' => $summary,
                         'sentiment' => (string)($listResult['sentiment'] ?? ''),
-                        'risk_score' => $listResult['risk_score'] ?? null,
-                        'quality_score' => $listResult['quality_score'] ?? null,
-                        'reasons' => self::reasons($listResult['list_view'] ?? []),
+                        'risk_score' => $risk,
+                        'quality_score' => $quality,
+                        'reasons' => $reasons,
                         'analyzed_at' => (int)($listResult['updated_at'] ?? 0),
                     ],
                 ],
                 'facts' => [
-                    'reasons' => self::reasons($listResult['list_view'] ?? []),
-                    'summary' => (string)($listResult['summary'] ?? ''),
-                    'quotes' => self::quotes($detailResult, $detail),
+                    'reasons' => $reasons,
+                    'summary' => $summary,
+                    'quotes' => $quotes,
                     'scores' => [
-                        'quality' => $listResult['quality_score'] ?? null,
-                        'risk' => $listResult['risk_score'] ?? null,
-                        'quality_v2' => self::qualityV2Scores($item),
+                        'quality' => $quality,
+                        'risk' => $risk,
+                        'quality_v2' => $qualityV2,
                     ],
                 ],
                 'links' => [],

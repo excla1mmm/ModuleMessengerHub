@@ -43,6 +43,12 @@
   because Core's `waitUserEvent()` never returns while AMI is alive: the last missed call of a quiet evening
   waited for the next call. `AmiSourceTicker` now ticks from the AMI idle callback (`setOnIdleCallback`, 1 s,
   Core 2026.1+, re-registered on every reconnect) and on the WorkerSafeScriptsCore ping (fallback for older Core).
+- AI Supervisor closed signals (EGOR-77 release, EGOR-80): the hub key is a viewer without signal groups, so
+  `list_view` may arrive empty or recounted, `indicators.evidence` may be absent, the summary may be empty and a
+  call raised only by a closed signal leaves the attention queue. The attention source treats all of this as
+  normal — no errors, no duplicates, a re-analysis never re-alerts — and skips a call whose visible content is
+  empty instead of sending an empty notification. `signal_hits`/`signal_reviews` are never read. README and
+  SECURITY state that signal visibility is decided by the key's rights in ModuleAISupervisor.
 
 ### Changed
 - Stage 3b-6 (station acceptance, docs only): hub 6.7 with AI Supervisor, Cloud AI Supervisor and Local STT

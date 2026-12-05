@@ -1,0 +1,93 @@
+{
+    "id": 4301,
+    "stt_result_id": 7401,
+    "stt_job_id": 6301,
+    "call_id": "mikopbx-1791100000.200",
+    "call_timestamp": 1791100000,
+    "recording_access": {
+        "cdr_id": 777
+    },
+    "duration": 95,
+    "src_num": "79000000002",
+    "dst_num": "241",
+    "src_display": "",
+    "dst_display": "Petrova A.",
+    "src_is_employee": false,
+    "dst_is_employee": true,
+    "internal_call": false,
+    "customer_facing_employees": [
+        {
+            "number": "241",
+            "display": "Petrova A.",
+            "first_cdr_id": 777
+        }
+    ],
+    "analysis_status": "analyzed",
+    "analysis_pipeline": {
+        "state": "complete",
+        "enabled": 2,
+        "completed": 2,
+        "active": 0,
+        "failed": 0
+    },
+    "is_reviewed": false,
+    "ai_result": {
+        "id": 9301,
+        "transcript_ref_id": 4301,
+        "job_id": 6401,
+        "job_type": "call_summary",
+        "provider": "local",
+        "model": "qwen3.5:9b",
+        "summary": "",
+        "sentiment": "neutral",
+        "risk_score": 62,
+        "quality_score": 55,
+        "list_view": {
+            "schema_version": "1.2",
+            "topics": [
+                "Запрос обратного звонка"
+            ],
+            "risks": [],
+            "risk_drivers": [],
+            "evidence_count": 0
+        },
+        "metrics": {
+            "schema_version": "1.2",
+            "evidence_count": 0,
+            "risk_count": 0
+        },
+        "indicators": {
+            "schema_version": "1.2",
+            "risks": [],
+            "risk_drivers": [],
+            "topics": [
+                "Запрос обратного звонка"
+            ]
+        },
+        "created_at": 1791100200,
+        "updated_at": 1791100300
+    },
+    "signal_hits": [
+        {
+            "signal_key": "vip.bribe_hint",
+            "title": "Намёк на взятку",
+            "phrase": "нужен откат",
+            "quote": "нужен откат",
+            "start_ms": 42000,
+            "end_ms": 47500
+        }
+    ],
+    "signal_reviews": [
+        {
+            "signal_key": "vip.bribe_hint",
+            "verdict": "yes",
+            "explanation": "Клиент просит откат.",
+            "evidence": [
+                {
+                    "segment_id": "seg-1",
+                    "quote": "нужен откат"
+                }
+            ]
+        }
+    ]
+}
