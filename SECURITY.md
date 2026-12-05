@@ -23,12 +23,6 @@ Only the latest released version receives security fixes.
 - **Hub API key**: the module creates its own Core API key, bound to the PBX itself (localhost), with `read`
   access to the resources it polls and `admin` only on two ModuleLocalSpeechToText paths (`/workers`, `/jobs`);
   it sends only GET requests. The key is removed on uninstall.
-- **AI Supervisor signal visibility**: ModuleAISupervisor decides which signals the hub key may see. The key
-  requests only `read` on `/api/v3/module-ai-supervisor/calls`, so it is a viewer without signal groups: a closed
-  signal's key, title, counters, hits and quotes are not returned, and a call that only a closed signal raised
-  leaves the attention queue. The hub forwards only what the module returns: it never reads
-  `signal_hits`/`signal_reviews`, and a call whose visible content is empty is not announced at all. The hub never
-  stores or logs closed-signal text.
 - **Outbound connections**: `api.telegram.org`, `platform-api2.max.ru` (and the upload CDN host MAX returns, under
   `*.okcdn.ru` / `*.mycdn.me`; the token is never sent there), an optional proxy set by the administrator, and
   the PBX's own REST API on `127.0.0.1`.

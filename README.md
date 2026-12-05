@@ -110,14 +110,6 @@ own restricted API key for the sources it polls: bound to the PBX itself (localh
 polls, and `admin` only on the two ModuleLocalSpeechToText resources (`/workers`, `/jobs`) that module serves to API keys
 at that level; the hub only sends GET requests to them.
 
-Which AI Supervisor signals a key may see is decided **inside ModuleAISupervisor** by the key's rights. The hub
-key has `read` only, so it is a viewer without signal groups: a closed signal's key, title, counters, hits and
-quotes are not returned to it, and a call that only a closed signal raised leaves the attention queue. The hub
-forwards only what the module returns: an empty `list_view` gives no reasons, a missing `indicators.evidence`
-gives no quotes, the record's `signal_hits`/`signal_reviews` are never read, and a call whose visible content is
-empty is not announced at all. A narrower key therefore makes the notification stream shorter — it cannot bring
-closed-signal data back.
-
 The module ships the Russian Trusted Root CA (the Russian Ministry of Digital Development root) only to verify
 `platform-api2.max.ru`; it is not used for any other connection and TLS verification is never disabled:
 
