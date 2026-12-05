@@ -81,8 +81,11 @@ Plan/07; a new `admin` path needs a written reason there). What you still add:
 
 One source is one wizard scenario, so a module with several kinds of problems gets several entries that
 poll the same resource and list only their own codes (see the table in Plan/02: `local_stt.workers` and
-`local_stt.backlog`). Keep a problem and its recovery in one entry. A 404 on the resource is
-`api_incompatible` (with the `min_version` when the entry has one). Prefer `read`; do not ask for `admin`
+`local_stt.backlog`, `local_stt.model_paused` and `local_stt.model_wait` both read `/workers:modelStatus`).
+Keep a problem and its recovery in one entry. A 404 on the resource is
+`api_incompatible` (with the `min_version` when the entry has one); a 405 on a custom method
+(`workers:modelStatus` on an older LocalSTT) is mapped by `LocalRestClient::unwrap` to `api_not_found`, so it
+lands in the same state — the hub sends GET only. Prefer `read`; do not ask for `admin`
 unless the module leaves no other way and the risk is written into Plan/07. When you rename or split
 a source id, add the old id to `SourceIdMigration::LEGACY_SOURCES` so the enabled switch carries over and the
 new sources baseline silently.

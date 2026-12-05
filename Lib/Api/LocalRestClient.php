@@ -99,6 +99,11 @@ final class LocalRestClient implements PagedRestReader
     /**
      * Maps an HTTP status + PBXApiResult body to the data member or a SourceException.
      *
+     * 405 is `api_not_found` too: the hub sends GET only, so "method not allowed" means this version of
+     * the module does not serve the route (an unknown custom method such as `workers:modelStatus`, which
+     * Core's BaseRestController::handleCustomRequest refuses with 405). A caller that needs to tell the
+     * two apart has no way to act on that difference anyway — both mean "the module is older".
+     *
      * @return array<mixed>
      */
     public static function unwrap(string $body, int $status): array
@@ -106,7 +111,7 @@ final class LocalRestClient implements PagedRestReader
         $code = match (true) {
             $status === 401 => 'api_unauthorized',
             $status === 403 => 'api_forbidden',
-            $status === 404 => 'api_not_found',
+            $status === 404, $status === 405 => 'api_not_found',
             $status >= 500 => 'api_unavailable',
             default => null,
         };

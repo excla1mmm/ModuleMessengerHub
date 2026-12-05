@@ -111,7 +111,7 @@ final class PushHarness
 
 // ======================= registry =======================
 $registry = SourceRegistry::default();
-check(count($registry->all()) === 23, 'registry: 8 core + 9 module sources');
+check(count($registry->all()) === 25, 'registry: 8 core + 11 module sources');
 check($registry->find(MissedCallSource::ID) instanceof MissedCallSource, 'registry: missed_call');
 check($registry->find(VoicemailSource::ID) instanceof VoicemailSource, 'registry: voicemail');
 check($registry->find(ProviderStatusSource::ID) instanceof ProviderStatusSource, 'registry: provider_status');

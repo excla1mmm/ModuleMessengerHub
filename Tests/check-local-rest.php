@@ -150,4 +150,18 @@ if ($server !== null) {
 @unlink($dir . '/captured.json');
 @rmdir($dir);
 
+// ---------- 4. HTTP status mapping ----------
+// 405 means the module does not serve the route for GET (an unknown custom method such as
+// workers:modelStatus on an older LocalSTT): the same "the module is older" as a 404.
+foreach ([404, 405] as $status) {
+    $code = '';
+    try {
+        LocalRestClient::unwrap('{"result":false}', $status);
+    } catch (SourceException $exception) {
+        $code = $exception->errorCode;
+    }
+    check($code === 'api_not_found', "an HTTP $status is api_not_found, got '$code'");
+}
+check(LocalRestClient::unwrap('{"result":true,"data":{"platforms":{}}}', 200) === ['platforms' => []], 'a successful body is unwrapped to data');
+
 finish('local REST base URL OK');
