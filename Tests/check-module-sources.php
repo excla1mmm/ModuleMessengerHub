@@ -121,7 +121,7 @@ const MAP = [
 
 // ======================= registry =======================
 $registry = SourceRegistry::default();
-check(count($registry->all()) === 25, 'registry: all sources (8 core + 11 module)');
+check(count($registry->all()) === 25, 'registry: all sources (14 core + 3 module + 8 module-status profiles)');
 check($registry->find(AiAttentionCallSource::ID) instanceof AiAttentionCallSource, 'registry: attention_call');
 check($registry->find('local_stt.workers') !== null, 'registry: local STT workers');
 check($registry->find('local_stt.backlog') !== null, 'registry: local STT backlog');
