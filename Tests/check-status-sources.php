@@ -263,6 +263,8 @@ $registry = SourceRegistry::default();
 $statusIds = [
     ModuleStatusSource::SOURCE_LOCAL_STT_WORKERS,
     ModuleStatusSource::SOURCE_LOCAL_STT_BACKLOG,
+    ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED,
+    ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT,
     ModuleStatusSource::SOURCE_CLOUD_STT_INCIDENTS,
     ModuleStatusSource::SOURCE_CLOUD_STT_PAUSED,
     ModuleStatusSource::SOURCE_CLOUD_AI_PAUSED,
@@ -274,7 +276,7 @@ foreach ($statusIds as $id) {
     check($source?->mode() === SourceInterface::MODE_POLL && $source->pollIntervalSec() === 60, "registry: $id polls every 60 s");
     check($source?->requiredModule() !== null, "registry: $id has requiredModule");
 }
-check(count($registry->all()) === 23, 'registry: all sources after the per-problem split');
+check(count($registry->all()) === 25, 'registry: all sources after the per-problem split');
 foreach (['local_stt.status', 'cloud_stt.status', 'cloud_ai.status'] as $retired) {
     check($registry->find($retired) === null, "registry: $retired is retired");
 }
@@ -284,6 +286,8 @@ check($catalog::minVersion(ModuleStatusSource::SOURCE_CLOUD_STT_PAUSED) === '1.1
 foreach ([
     ModuleStatusSource::SOURCE_LOCAL_STT_WORKERS,
     ModuleStatusSource::SOURCE_LOCAL_STT_BACKLOG,
+    ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED,
+    ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT,
     ModuleStatusSource::SOURCE_CLOUD_AI_PAUSED,
     ModuleStatusSource::SOURCE_AI_SUPERVISOR,
 ] as $id) {
@@ -309,12 +313,15 @@ foreach ($statusIds as $id) {
 }
 check(array_keys($seenTypes) === [
     'local_stt.worker_offline', 'local_stt.worker_online', 'local_stt.backlog_no_workers', 'local_stt.backlog_resolved',
+    'local_stt.transition_paused', 'local_stt.transition_resumed', 'local_stt.model_wait', 'local_stt.model_wait_resolved',
     'cloud_stt.incident', 'cloud_stt.incident_resolved', 'cloud_stt.paused', 'cloud_stt.resumed',
     'cloud_ai.paused', 'cloud_ai.resumed', 'ai_supervisor.worker_offline', 'ai_supervisor.worker_online',
 ], 'split: the event types of the old sources are all still produced (rules keep matching)');
 foreach ([
     'local_stt.workers' => ['worker_offline'],
     'local_stt.backlog' => ['backlog_no_workers'],
+    'local_stt.model_paused' => ['transition_paused'],
+    'local_stt.model_wait' => ['wait_for_model'],
     'cloud_stt.incidents' => ['incident_open'],
     'cloud_stt.paused' => ['processing_paused'],
     'cloud_ai.paused' => ['processing_paused'],
@@ -327,6 +334,12 @@ foreach ([
 // which resource each source reads (decision of 2026-11-23): /status only for Cloud STT
 check(statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_WORKERS)->apiReadPaths() === ['/api/v3/module-local-speech-to-text/workers'], 'local STT workers: /workers only');
 check(statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_BACKLOG)->apiReadPaths() === ['/api/v3/module-local-speech-to-text/workers', '/api/v3/module-local-speech-to-text/jobs'], 'local STT backlog: /workers and /jobs');
+// the custom method lives on the /workers resource: Core strips `:modelStatus` before the key check
+check(
+    statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED)->apiReadPaths() === ['/api/v3/module-local-speech-to-text/workers']
+    && statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT)->apiReadPaths() === ['/api/v3/module-local-speech-to-text/workers'],
+    'local STT model status: the /workers key path only'
+);
 check(statusSource(ModuleStatusSource::SOURCE_CLOUD_AI_PAUSED)->apiReadPaths() === ['/api/v3/module-cloud-ai-supervisor/runtime'], 'cloud AI: /runtime');
 check(statusSource(ModuleStatusSource::SOURCE_AI_SUPERVISOR)->apiReadPaths() === ['/api/v3/module-ai-supervisor/workers'], 'AI Supervisor: /workers');
 check(statusSource(ModuleStatusSource::SOURCE_CLOUD_STT_INCIDENTS)->apiReadPaths() === ['/api/v3/module-cloud-speech-to-text/status'], 'cloud STT incidents: /status');
@@ -816,6 +829,139 @@ check(
     'compat /status era: recovery keys equal the /status ones'
 );
 
+// ======================= Local STT: GigaAM v4 model status (EGOR-80 part 2) =======================
+$modelPath = LocalSttSnapshot::MODEL_STATUS_PATH;
+$modelSources = [
+    statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED),
+    statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT),
+];
+$tz = 1796100000;
+$contract = statusFixture('local-stt-model-status');
+
+// the exact contract example: macOS normal, linux paused after auto_rollback, windows waits for v4
+$modelSnapshot = LocalSttSnapshot::modelStatusSnapshot($contract);
+$byPair = [];
+foreach ($modelSnapshot['issues'] as $issue) {
+    $byPair[$issue['code'] . '|' . $issue['ref']] = $issue;
+}
+check(
+    count($modelSnapshot['issues']) === 2
+    && ($byPair['transition_paused|linux']['severity'] ?? '') === HubEvent::SEVERITY_WARNING
+    && ($byPair['wait_for_model|windows']['severity'] ?? '') === HubEvent::SEVERITY_CRITICAL,
+    'model status: only linux paused and windows waiting are issues, warning and critical'
+);
+check(!isset($byPair['transition_paused|macos']) && !isset($byPair['wait_for_model|macos']), 'model status: a healthy platform is not an issue');
+check($modelSnapshot['state'] === 'down' && $modelSnapshot['counters'] === [], 'model status: the state follows the critical issue, no counters');
+check(
+    !str_contains(json_encode($modelSnapshot), 'gigaam') && !str_contains(json_encode($modelSnapshot), 'parakeet'),
+    'model status: selected model ids never enter the snapshot'
+);
+
+// both sources read the same answer and each announces only its own code; the pause has no debounce,
+// wait_for_model waits 120 s (a worker restarting to load the model is not an outage)
+$hms = hubTestDatabase();
+$mstates = new SourceStateRepository($hms);
+$mevents = new EventStore($hms);
+statusPass($modelSources, new StatusPathReader([$modelPath => statusFixture('local-stt-model-ok')]), $mstates, $mevents, $tz);
+check(statusRows($hms) === [], 'model status: a healthy contract is a silent baseline');
+$rest = new StatusPathReader([$modelPath => $contract]);
+statusPass($modelSources, $rest, $mstates, $mevents, $tz + 60);
+check($rest->log === [$modelPath, $modelPath], 'model status: one GET /workers:modelStatus per source poll, nothing else');
+$stored = statusRows($hms);
+check(array_column($stored, 'event_type') === ['local_stt.transition_paused'], 'model status: the auto rollback pause is announced at once, wait_for_model is still pending');
+check(($stored[0]['severity'] ?? '') === HubEvent::SEVERITY_WARNING, 'model status: the pause is a warning');
+check(($stored[0]['dedupe_key'] ?? '') === 'local_stt.model_paused:transition_paused:linux:' . ($tz + 60), 'model status: the pause key is <source>:<code>:<platform>:<first observation>');
+check(($stored[0]['payload']['subject']['module_status']['ref'] ?? '') === 'linux', 'model status: the payload carries the platform, not a worker');
+statusPass($modelSources, new StatusPathReader([$modelPath => $contract]), $mstates, $mevents, $tz + 180);
+$stored = statusRows($hms);
+check(
+    array_column($stored, 'event_type') === ['local_stt.transition_paused', 'local_stt.model_wait'],
+    'model status: wait_for_model is announced after its 120 s debounce'
+);
+check(($stored[1]['severity'] ?? '') === HubEvent::SEVERITY_CRITICAL, 'model status: no worker with v4 loaded is critical');
+check(($stored[1]['payload']['subject']['module_status']['ref'] ?? '') === 'windows', 'model status: the waiting platform is in the payload');
+// the module gives no onset time: the episode keeps the first observation, never the latest poll
+statusPass($modelSources, new StatusPathReader([$modelPath => $contract]), $mstates, $mevents, $tz + 240);
+check(count(statusRows($hms)) === 2, 'model status: repeated polls do not duplicate');
+check(
+    (int)($mstates->get(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED)['cursor']['issues']['transition_paused|linux']['since'] ?? 0) === $tz + 60,
+    'model status: the episode since is the first observation, not the latest poll'
+);
+
+// recovery by the same rule as the other Local STT events
+statusPass($modelSources, new StatusPathReader([$modelPath => statusFixture('local-stt-model-ok')]), $mstates, $mevents, $tz + 300);
+$stored = statusRows($hms);
+check(
+    array_column($stored, 'event_type') === ['local_stt.transition_paused', 'local_stt.model_wait', 'local_stt.transition_resumed', 'local_stt.model_wait_resolved'],
+    'model status: both problems recover'
+);
+check(
+    ($stored[2]['severity'] ?? '') === HubEvent::SEVERITY_INFO && ($stored[3]['severity'] ?? '') === HubEvent::SEVERITY_INFO,
+    'model status: recovery is info'
+);
+check(str_ends_with((string)($stored[2]['dedupe_key'] ?? ''), ':recovered'), 'model status: the recovery key is the episode key with :recovered');
+
+// a manual pause is not an automatic rollback
+$hms2 = hubTestDatabase();
+$mstates2 = new SourceStateRepository($hms2);
+$mevents2 = new EventStore($hms2);
+statusPass($modelSources, new StatusPathReader([$modelPath => statusFixture('local-stt-model-ok')]), $mstates2, $mevents2, $tz);
+statusPass($modelSources, new StatusPathReader([$modelPath => statusFixture('local-stt-model-manual-pause')]), $mstates2, $mevents2, $tz + 60);
+check(statusRows($hms2) === [], 'model status: a pause with reason manual is not announced');
+
+// an older module: 404/405 on the custom method or an answer without the fields -> api_incompatible,
+// no events, no log noise; the existing /workers and /jobs sources keep working
+$hms3 = hubTestDatabase();
+$mstates3 = new SourceStateRepository($hms3);
+$mevents3 = new EventStore($hms3);
+$report = statusPass($modelSources, new StatusPathReader([]), $mstates3, $mevents3, $tz);
+check(
+    ($report[ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE
+    && ($report[ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE,
+    'model status: 404/405 is api_incompatible, not an error'
+);
+check(statusRows($hms3) === [], 'model status: 404/405 produces no events');
+check(
+    $mstates3->get(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED)['cursor'] === []
+    && $mstates3->get(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT)['last_error_code'] === 'api_incompatible',
+    'model status: the cursor is dropped for a fresh baseline after the update'
+);
+$report = statusPass($modelSources, new StatusPathReader([$modelPath => []]), $mstates3, $mevents3, $tz + 60);
+check(
+    ($report[ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE,
+    'model status: an answer without platforms is api_incompatible (no fields, no events)'
+);
+check(statusRows($hms3) === [], 'model status: an answer without platforms produces no events');
+// a malformed field is not guessed either: no issue, no event, no error
+$oddModel = ['platforms' => [
+    'linux' => ['transition' => ['paused' => 'yes', 'reason' => 'auto_rollback'], 'wait_for_model' => 'true'],
+    'windows' => 'oops',
+]];
+$oddSnapshot = LocalSttSnapshot::modelStatusSnapshot($oddModel);
+check($oddSnapshot['issues'] === [] && $oddSnapshot['state'] === 'ok', 'model status: untyped fields are skipped, never guessed');
+
+$hms4 = hubTestDatabase();
+$oldLocal = new StatusPathReader([
+    LS_WORKERS => [$lsWorker(1, 'online', $tz - 10)],
+    LS_JOBS => [],
+]);
+$report = statusPass([
+    statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_WORKERS),
+    statusSource(ModuleStatusSource::SOURCE_LOCAL_STT_BACKLOG),
+    ...$modelSources,
+], $oldLocal, new SourceStateRepository($hms4), new EventStore($hms4), $tz);
+check(
+    ($report[ModuleStatusSource::SOURCE_LOCAL_STT_WORKERS]['status'] ?? '') === SourceAvailability::AVAILABLE
+    && ($report[ModuleStatusSource::SOURCE_LOCAL_STT_BACKLOG]['status'] ?? '') === SourceAvailability::AVAILABLE,
+    'model status: an older LocalSTT keeps /workers and /jobs working'
+);
+check(
+    ($report[ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE
+    && ($report[ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE,
+    'model status: and the two new sources stay quiet as api_incompatible'
+);
+check(statusRows($hms4) === [], 'model status: an older LocalSTT produces no events at all');
+
 // ======================= Cloud AI: GET /runtime =======================
 // real shape (module Runtime DataStructure example; anonymised)
 $runtime = static fn (array $pause, array $summary = ['analysis_pending' => 3, 'analysis_awaiting_result' => 1, 'analysis_done' => 10]): array => [
@@ -892,6 +1038,7 @@ foreach ($legacyStatus as $legacyId) {
     check($hm->fetchOne('SELECT 1 AS x FROM ' . SourceStateRepository::TABLE . ' WHERE source_id = :id', ['id' => $legacyId]) === null, "migration: legacy row $legacyId is gone");
 }
 check($ms->get('local_stt.workers')['enabled'] === false && $ms->get('local_stt.backlog')['enabled'] === false, 'migration: a disabled legacy source disables both new sources of the module');
+check($ms->get('local_stt.model_paused')['enabled'] === false && $ms->get('local_stt.model_wait')['enabled'] === false, 'migration: and the GigaAM v4 sources of the same module');
 check($ms->get('cloud_stt.incidents')['enabled'] === true && $ms->get('cloud_stt.paused')['enabled'] === true && $ms->get('cloud_ai.paused')['enabled'] === true, 'migration: enabled legacy sources stay enabled');
 check($ms->get('cloud_stt.incidents')['cursor'] === [] && $ms->get('cloud_stt.paused')['cursor'] === [], 'migration: old cursors are dropped');
 check($hm->fetchOne("SELECT 1 AS x FROM m_MessengerHubSettings WHERE key LIKE 'status_capability.%'") === null, 'migration: the /status capability cache is removed');
@@ -1137,5 +1284,101 @@ check(
     'template: the old AI Supervisor event type renders the /status payload'
 );
 check(in_array('В сети 1 из 2 воркеров', $renderedAi?->notes ?? [], true), 'template: AI worker counters');
+
+// the GigaAM v4 model status (EGOR-80): the sentence and the platform in words, never the raw ref
+$profileModelPause = ModuleStatusSource::profileFor(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_PAUSED);
+$modelOnset = $profileModelPause === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelPause,
+    LocalSttSnapshot::modelStatusSnapshot(statusFixture('local-stt-model-status')),
+    ['issues' => [], 'state' => 'ok', 'counters' => []],
+    $t
+);
+$modelEvent = $modelOnset?->events[0] ?? null;
+$renderedModel = $modelEvent === null ? null : $templates->forEvent($modelEvent->eventType)?->render($modelEvent, $context);
+check(str_contains($renderedModel?->title ?? '', 'Переход на GigaAM v4 приостановлен'), 'template: the GigaAM v4 pause title');
+check(in_array('Переход на GigaAM v4 приостановлен после автоотката', $renderedModel?->lines ?? [], true), 'template: the auto rollback sentence, not the raw reason');
+check(in_array('Платформа: Linux (Docker)', $renderedModel?->lines ?? [], true), 'template: the platform in words');
+check(
+    !str_contains(implode(' ', $renderedModel?->lines ?? []) . ($renderedModel?->title ?? ''), 'auto_rollback')
+    && !str_contains(implode(' ', $renderedModel?->lines ?? []), 'linux'),
+    'template: neither the raw reason nor the raw platform code appears'
+);
+
+$profileModelWait = ModuleStatusSource::profileFor(ModuleStatusSource::SOURCE_LOCAL_STT_MODEL_WAIT);
+// the pair is already known and has passed its 120 s debounce: the onset event is built at once
+$waitCursor = ['issues' => ['wait_for_model|windows' => [
+    'code' => 'wait_for_model', 'ref' => 'windows', 'severity' => 'critical', 'since' => $t,
+    'first_seen' => $t - 120, 'last_seen' => $t - 120, 'pending' => true, 'announced' => false,
+    'episode_since' => $t, 'episode_tag' => '',
+]], 'closed' => [], 'state' => 'down', 'counters' => []];
+$waitOnset = $profileModelWait === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelWait,
+    LocalSttSnapshot::modelStatusSnapshot(statusFixture('local-stt-model-status')),
+    $waitCursor,
+    $t
+);
+$waitEvent = $waitOnset?->events[0] ?? null;
+$renderedWait = $waitEvent === null ? null : $templates->forEvent($waitEvent->eventType)?->render($waitEvent, $context);
+check(
+    in_array('Онлайн только воркеры без поддержки v4 — задания не выдаются', $renderedWait?->lines ?? [], true)
+    && in_array('Платформа: Windows', $renderedWait?->lines ?? [], true),
+    'template: the waiting-for-model sentence with the platform'
+);
+
+// recovery wording (EGOR-80 review): the pair also disappears when the administrator keeps v3 by hand
+// (LocalSTT GigaAmUpgrade::manualSelection turns the pause into reason `manual`) and when every worker
+// of the platform goes offline (GigaAmUpgrade::noOnlineWorkerHasV4 is false without online workers).
+// The recovery must not claim "the rollout resumed" or "a worker loaded the model" in those cases.
+$pauseCursor = ['issues' => ['transition_paused|linux' => [
+    'code' => 'transition_paused', 'ref' => 'linux', 'severity' => 'warning', 'since' => $t - 600,
+    'first_seen' => $t - 600, 'last_seen' => $t - 60, 'pending' => false, 'announced' => true,
+    'episode_since' => $t - 600, 'episode_tag' => '',
+]], 'closed' => [], 'state' => 'degraded', 'counters' => []];
+$pauseGone = $profileModelPause === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelPause,
+    LocalSttSnapshot::modelStatusSnapshot(statusFixture('local-stt-model-manual-pause')),
+    $pauseCursor,
+    $t
+);
+$resumedEvent = $pauseGone?->events[0] ?? null;
+check(
+    $resumedEvent?->eventType === 'local_stt.transition_resumed' && count($pauseGone?->events ?? []) === 1,
+    'model status: a manual pause replacing the auto rollback one closes the episode'
+);
+$renderedResumed = $resumedEvent === null ? null : $templates->forEvent($resumedEvent->eventType)?->render($resumedEvent, $context);
+$resumedText = implode(' ', $renderedResumed?->lines ?? []) . ' ' . ($renderedResumed?->title ?? '');
+check(
+    in_array('Пауза перехода на GigaAM v4 после автоотката снята: переход возобновлён или модель выбрана вручную', $renderedResumed?->lines ?? [], true)
+    && in_array('Платформа: Linux (Docker)', $renderedResumed?->lines ?? [], true),
+    'template: the pause recovery names both outcomes and the platform'
+);
+check(!str_contains($resumedText, 'Переход на GigaAM v4 возобновлён'), 'template: the pause recovery does not claim the rollout resumed');
+
+$waitAnnounced = ['issues' => ['wait_for_model|windows' => [
+    'code' => 'wait_for_model', 'ref' => 'windows', 'severity' => 'critical', 'since' => $t - 600,
+    'first_seen' => $t - 600, 'last_seen' => $t - 60, 'pending' => false, 'announced' => true,
+    'episode_since' => $t - 600, 'episode_tag' => '',
+]], 'closed' => [], 'state' => 'down', 'counters' => []];
+// all Windows workers went offline: the module reports wait_for_model = false for the platform
+$allOffline = statusFixture('local-stt-model-ok');
+$waitGone = $profileModelWait === null ? null : ModuleStatusSource::buildBatch(
+    $profileModelWait,
+    LocalSttSnapshot::modelStatusSnapshot($allOffline),
+    $waitAnnounced,
+    $t
+);
+$waitResolved = $waitGone?->events[0] ?? null;
+check($waitResolved?->eventType === 'local_stt.model_wait_resolved', 'model status: wait_for_model false closes the wait episode');
+$renderedResolved = $waitResolved === null ? null : $templates->forEvent($waitResolved->eventType)?->render($waitResolved, $context);
+$resolvedText = implode(' ', $renderedResolved?->lines ?? []) . ' ' . ($renderedResolved?->title ?? '');
+check(
+    in_array('Задания больше не ждут воркера с GigaAM v4: модель загружена, выбрана другая модель или воркеры платформы не в сети', $renderedResolved?->lines ?? [], true)
+    && in_array('Платформа: Windows', $renderedResolved?->lines ?? [], true),
+    'template: the wait recovery names every way the wait ends and the platform'
+);
+check(
+    !str_contains($resolvedText, 'загрузил модель') && !str_contains($resolvedText, 'снова выдаются'),
+    'template: the wait recovery does not claim jobs are issued again'
+);
 
 finish('module status sources OK');

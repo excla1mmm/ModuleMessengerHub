@@ -1,0 +1,34 @@
+{
+  "platforms": {
+    "macos": {
+      "selected_model_id": "parakeet-tdt-0.6b-v3",
+      "transition": {
+        "state": "not_applicable",
+        "paused": false,
+        "reason": null,
+        "activated": null
+      },
+      "wait_for_model": false
+    },
+    "linux": {
+      "selected_model_id": "gigaam-v3",
+      "transition": {
+        "state": "paused",
+        "paused": true,
+        "reason": "manual",
+        "activated": null
+      },
+      "wait_for_model": false
+    },
+    "windows": {
+      "selected_model_id": "gigaam-v3-windows",
+      "transition": {
+        "state": "preparing",
+        "paused": false,
+        "reason": null,
+        "activated": null
+      },
+      "wait_for_model": false
+    }
+  }
+}

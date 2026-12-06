@@ -17,8 +17,8 @@ notifications to **Telegram** and **MAX**.
 - **Collect events** from the PBX and from installed MIKO modules: missed call, provider down/up,
   system warnings, voicemail; a caller who gave up in a queue, a call outside working hours, a parked
   call nobody picked up; call needing attention (AI Supervisor), callback request and offline
-  workers (VoiceAgent); module status changes (speech recognition workers and queue, cloud speech
-  incidents, cloud AI pauses); security events — a suspected fraudulent call (dangerous international
+  workers (VoiceAgent); module status changes (speech recognition workers and queue, why the GigaAM v4
+  rollout stopped, cloud speech incidents, cloud AI pauses); security events — a suspected fraudulent call (dangerous international
   destination, a burst of outgoing external calls, a call outside working hours), a new device on an
   extension and SIP password guessing (brute force).
 - **PBX configuration and infrastructure events**: configuration changes (one message naming the areas
@@ -46,6 +46,11 @@ notifications to **Telegram** and **MAX**.
   "Retry" action for failed deliveries and the callback marks.
 
 The module does not change MikoPBX Core or other modules: it only reads their data.
+
+Notification texts come from the module's language catalogs in the station's web interface language
+(`WebAdminLanguage`, "Settings → General → Web interface language"). The language is read by the module
+workers at start-up, so after changing it restart the Hub workers (restart the module or the PBX) —
+otherwise notifications keep arriving in the previous language until the restart.
 
 ## Connect a Telegram bot (administrator)
 

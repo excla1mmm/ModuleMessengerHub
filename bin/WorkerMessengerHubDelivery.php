@@ -6,6 +6,7 @@ namespace Modules\ModuleMessengerHub\bin;
 
 require_once 'Globals.php';
 
+use MikoPBX\Common\Providers\LanguageProvider;
 use MikoPBX\Core\System\BeanstalkClient;
 use MikoPBX\Core\Workers\WorkerBase;
 use Modules\ModuleMessengerHub\Lib\Api\LocalRestClient;
@@ -57,6 +58,8 @@ class WorkerMessengerHubDelivery extends WorkerBase
 
     public function start(array $argv): void
     {
+        // first statement: Core reads the language once, before anything may resolve 'translation'
+        self::preferInterfaceLanguage();
         HubLogger::event('delivery', 'started', ['pid' => getmypid()]);
         $client = new BeanstalkClient(DeliveryTube::NAME);
         if (!$client->isConnected()) {
@@ -172,6 +175,26 @@ class WorkerMessengerHubDelivery extends WorkerBase
             $temp,
             $db
         );
+    }
+
+    /**
+     * CLI processes translate into the console language (SSHLanguage); a module worker is not in Core's
+     * list of API/model-event workers, so `PREFERRED_LANG_WEB` is the only way to get WebAdminLanguage
+     * (Core: LanguageProvider::getLanguageForCli(), PbxSettingsDefaultValuesTrait: SSH_LANGUAGE `en`).
+     * Hub texts are the PBX interface language (Plan/05-events-rules-templates.md:89). The `messages`
+     * service is shared and reads the language on first resolution, therefore this runs before anything
+     * touches 'language', 'messages' or 'translation' — and a changed interface language needs a restart.
+     */
+    private static function preferInterfaceLanguage(): void
+    {
+        try {
+            $di = \Phalcon\Di\Di::getDefault();
+            if ($di instanceof \Phalcon\Di\Di) {
+                $di->setShared(LanguageProvider::PREFERRED_LANG_WEB, true);
+            }
+        } catch (Throwable) {
+            // keep delivering in the console language instead of not delivering at all
+        }
     }
 
     private static function texts(): Texts
