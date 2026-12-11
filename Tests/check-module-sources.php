@@ -121,12 +121,10 @@ const MAP = [
 
 // ======================= registry =======================
 $registry = SourceRegistry::default();
-check(count($registry->all()) === 25, 'registry: all sources (14 core + 3 module + 8 module-status profiles)');
+check(count($registry->all()) === 23, 'registry: all sources (8 core + 9 module)');
 check($registry->find(AiAttentionCallSource::ID) instanceof AiAttentionCallSource, 'registry: attention_call');
 check($registry->find('local_stt.workers') !== null, 'registry: local STT workers');
 check($registry->find('local_stt.backlog') !== null, 'registry: local STT backlog');
-check($registry->find('local_stt.model_paused') !== null, 'registry: local STT GigaAM v4 pause');
-check($registry->find('local_stt.model_wait') !== null, 'registry: local STT waiting for GigaAM v4');
 check($registry->find('cloud_stt.incidents') !== null, 'registry: cloud STT incidents');
 check($registry->find('cloud_stt.paused') !== null, 'registry: cloud STT paused');
 check($registry->find('cloud_ai.paused') !== null, 'registry: cloud AI paused');
@@ -138,8 +136,6 @@ $moduleIds = [
     'ai_supervisor.workers',
     'local_stt.workers',
     'local_stt.backlog',
-    'local_stt.model_paused',
-    'local_stt.model_wait',
     'cloud_stt.incidents',
     'cloud_stt.paused',
     'cloud_ai.paused',

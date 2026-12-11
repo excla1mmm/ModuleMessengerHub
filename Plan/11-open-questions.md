@@ -68,29 +68,27 @@ id-курсор опроса `core.toll_fraud`. Вопрос к ядру: объ
 администратор правит список. Вопрос к ядру: отдавать ли страну/национальный код (например, из настроек
 языка/региона), чтобы хаб подставлял домашние префиксы сам.
 
-**Q26 — решён 05.12.2026 (EGOR-76 → EGOR-80).** LocalSTT публикует read-ресурс по варианту (а): custom-метод
-`GET /pbxcore/api/v3/module-local-speech-to-text/workers:modelStatus` (`operationId getLocalSTTModelStatus`,
-ветка `fix/egor-76-release-blockers`, MR !25, SHA `18f487b`; `Lib/RestAPI/Workers/ModelStatusDataStructure.php`,
-`Lib/Services/GigaAmUpgrade.php::status()`). Ответ `data.platforms.{macos,linux,windows}`: `selected_model_id`,
-`transition.{state,paused,reason,activated}`, `wait_for_model`; данных о воркерах в нём нет. Права как у
-`/workers` (администратор; ключ хаба с `admin` на базовый `/workers` его читает, ключ воркера получает 403).
-Хаб читает этот ресурс двумя источниками `local_stt.model_paused` и `local_stt.model_wait` (причина остановки:
-автооткат перехода на v4 и «онлайн только воркеры без поддержки v4»), 404/405 на методе или ответ без
-`platforms` — `api_incompatible` без событий (старый LocalSTT работает как раньше). В `develop` LocalSTT
-контракт попадает после «go» владельца на EGOR-73. Исходная постановка: ветка `fix/egor-76-release-blockers`
-(MR !25, тогда HEAD `670fbfd`) хранила переход в настройках модуля:
+**Q26. Состояние перехода LocalSTT на GigaAM v4 не отдаётся публичным REST API (EGOR-80).** Ветка
+`fix/egor-76-release-blockers` (MR !25, HEAD `670fbfd`) хранит переход в настройках модуля:
 `GigaAmUpgrade::pausedPlatforms()` / `autoRolledBackPlatforms()` (пауза с `reason = auto_rollback`),
-`activated`, `gigaam_v4_state`/`gigaam_v4_revision` воркера; наружу это было видно только в админском
+`activated`, `gigaam_v4_state`/`gigaam_v4_revision` воркера. Наружу это видно только в админском
 кабинете (`IndexViewService`: `gigaamUpgradePaused`, `gigaamUpgradeAutoRollback`, `gigaamUpgradeNotices`)
 и в контракте воркера (`claimJob` принимает `gigaam_v4_state`, отвечает `prepare_model`/`wait_for_model`;
 `GET /worker-processing-settings` доступен только ключу воркера). Публичный REST v3 администратора
-отдавал лишь `/workers` (`status`, `last_seen`, `model`, `capabilities` — в т. ч. `gigaam-v4-upgrade`,
-`compatible`) и `/jobs` (`status`); ни выбранной модели платформы, ни паузы `auto_rollback`, ни
-`wait_for_model` в них не было, поэтому причинные события `local_stt.*` были отложены до публичного поля
-в REST API LocalSTT. Менять модуль-источник ради хаба по-прежнему нельзя (правило 2) — поле добавил сам
-LocalSTT вместе с релизом GigaAM v4.
+отдаёт лишь `/workers` (`status`, `last_seen`, `model`, `capabilities` — в т. ч. `gigaam-v4-upgrade`,
+`compatible`) и `/jobs` (`status`). Ни выбранная модель платформы, ни пауза `auto_rollback`, ни
+`wait_for_model` в них нет. Поэтому хаб не может отличить «переход приостановлен после автоотката» и
+«онлайн только воркеры без поддержки v4 — задания не выдаются» от обычной очереди, не выдумывая
+семантику по `model` (он фиксируется при регистрации воркера и устаревает) или по `capabilities`
+(воркер без `gigaam-v4-upgrade` нормален, пока платформа на v3). Менять модуль-источник ради хаба
+нельзя (правило 2), поэтому причинные события `local_stt.*` отложены до публичного поля в REST API
+LocalSTT; до этого хаб шлёт только `backlog_no_workers` (очередь растёт и ни один воркер не онлайн).
+Нужен ответ владельца: (а) LocalSTT публикует read-ресурс (например, расширить `/workers` полями
+`selected_model_id`, `transition.paused`, `transition.reason`, `transition.activated` или отдельный
+`GET /status`), после чего хаб добавляет причинные уведомления; (б) принять, что в этом релизе
+причина остановки STT в мессенджеры не уходит, а порядок — в следующей версии источника.
 2026-12-05: владелец снял с EGOR-80 п. 1 (закрытые сигналы AISupervisor), в задаче остаётся только
-этот п. 2; реализация — в ветке хаба после контракта LocalSTT `18f487b`.
+этот п. 2; его реализация ждёт ответа по (а)/(б).
 
 **Q9 — решён 21.11.2026 на тестовом боте (этап 3d).** Подтверждено живым MAX:
 

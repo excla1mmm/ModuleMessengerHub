@@ -300,8 +300,6 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
   var STATUS_RECOVERY_KEYS = {
     'local_stt.worker_online': 'MessageStatusWorkerOnline',
     'local_stt.backlog_resolved': 'MessageStatusBacklogResolved',
-    'local_stt.transition_resumed': 'MessageStatusTransitionResumed',
-    'local_stt.model_wait_resolved': 'MessageStatusModelWaitResolved',
     'cloud_stt.incident_resolved': 'MessageStatusIncidentResolved',
     'cloud_stt.resumed': 'MessageStatusResumed',
     'cloud_ai.resumed': 'MessageStatusCloudAiResumed',
@@ -310,17 +308,8 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
   var STATUS_CODE_KEYS = {
     worker_offline: 'MessageStatusWorkerOffline',
     backlog_no_workers: 'MessageStatusBacklog',
-    incident_open: 'MessageStatusIncident',
-    transition_paused: 'MessageStatusTransitionPaused',
-    wait_for_model: 'MessageStatusModelWait'
-  }; // Worker platforms of the LocalSTT model status; the raw platform code stays in the tooltip only.
-
-  var STATUS_PLATFORM_KEYS = {
-    macos: 'MessageStatusPlatformMacos',
-    linux: 'MessageStatusPlatformLinux',
-    windows: 'MessageStatusPlatformWindows'
+    incident_open: 'MessageStatusIncident'
   };
-  var STATUS_PLATFORM_CODES = ['transition_paused', 'wait_for_model'];
   var STATUS_PAUSE_KEYS = {
     user: 'MessageStatusPausedUser',
     maintenance: 'MessageStatusPausedMaintenance',
@@ -339,8 +328,6 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
   var STATUS_PAIRS = {
     'local_stt.worker_offline': 'local_stt.worker_online',
     'local_stt.backlog_no_workers': 'local_stt.backlog_resolved',
-    'local_stt.transition_paused': 'local_stt.transition_resumed',
-    'local_stt.model_wait': 'local_stt.model_wait_resolved',
     'cloud_stt.incident': 'cloud_stt.incident_resolved',
     'cloud_stt.paused': 'cloud_stt.resumed',
     'cloud_ai.paused': 'cloud_ai.resumed',
@@ -372,15 +359,7 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
     var code = String(status && status.code || '');
     var ref = String(status && status.ref || '');
     var key = STATUS_RECOVERY_KEYS[eventType] || (code === 'processing_paused' ? STATUS_PAUSE_KEYS[ref] : null) || STATUS_CODE_KEYS[code] || 'MessageStatusUnknown';
-    var phrase = t('module_messenger_hub_' + key);
-
-    if (STATUS_PLATFORM_CODES.indexOf(code) >= 0 && STATUS_PLATFORM_KEYS[ref]) {
-      phrase += ' · ' + tf('module_messenger_hub_MessageStatusPlatform', {
-        platform: t('module_messenger_hub_' + STATUS_PLATFORM_KEYS[ref])
-      });
-    }
-
-    return phrase;
+    return t('module_messenger_hub_' + key);
   }
 
   function statusCounterNotes(status) {
@@ -3461,8 +3440,6 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
     'ai_supervisor.workers': 'robot',
     'local_stt.workers': 'mic',
     'local_stt.backlog': 'mic',
-    'local_stt.model_paused': 'mic',
-    'local_stt.model_wait': 'mic',
     'cloud_stt.incidents': 'mic',
     'cloud_stt.paused': 'mic',
     'cloud_ai.paused': 'sparkle',
@@ -3920,7 +3897,7 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
   }
 
   function wizardPreviewCallType(types) {
-    var order = ['core.missed_call', 'core.voicemail', 'ai_supervisor.attention_call', 'ai_supervisor.worker_offline', 'ai_supervisor.worker_online', 'local_stt.worker_offline', 'local_stt.worker_online', 'local_stt.backlog_no_workers', 'local_stt.backlog_resolved', 'local_stt.transition_paused', 'local_stt.transition_resumed', 'local_stt.model_wait', 'local_stt.model_wait_resolved', 'cloud_stt.incident', 'cloud_stt.incident_resolved', 'cloud_stt.paused', 'cloud_stt.resumed', 'cloud_ai.paused', 'cloud_ai.resumed', 'voice_agent.callback_request', 'voice_agent.runtime_down', 'voice_agent.runtime_up', 'core.provider_down', 'core.provider_up', 'core.advice', 'core.pbx_started'];
+    var order = ['core.missed_call', 'core.voicemail', 'ai_supervisor.attention_call', 'ai_supervisor.worker_offline', 'ai_supervisor.worker_online', 'local_stt.worker_offline', 'local_stt.worker_online', 'local_stt.backlog_no_workers', 'local_stt.backlog_resolved', 'cloud_stt.incident', 'cloud_stt.incident_resolved', 'cloud_stt.paused', 'cloud_stt.resumed', 'cloud_ai.paused', 'cloud_ai.resumed', 'voice_agent.callback_request', 'voice_agent.runtime_down', 'voice_agent.runtime_up', 'core.provider_down', 'core.provider_up', 'core.advice', 'core.pbx_started'];
 
     for (var i = 0; i < order.length; i++) {
       if (types.indexOf(order[i]) >= 0) {
@@ -3982,26 +3959,6 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
         workers_total: 3,
         jobs_waiting: 0
       }
-    },
-    'local_stt.transition_paused': {
-      code: 'transition_paused',
-      ref: 'linux',
-      counters: {}
-    },
-    'local_stt.transition_resumed': {
-      code: 'transition_paused',
-      ref: 'linux',
-      counters: {}
-    },
-    'local_stt.model_wait': {
-      code: 'wait_for_model',
-      ref: 'windows',
-      counters: {}
-    },
-    'local_stt.model_wait_resolved': {
-      code: 'wait_for_model',
-      ref: 'windows',
-      counters: {}
     },
     'cloud_stt.incident': {
       code: 'incident_open',
@@ -4133,10 +4090,6 @@ function _typeof(obj) { "@babel/helpers - typeof"; if (typeof Symbol === "functi
       case 'local_stt.worker_online':
       case 'local_stt.backlog_no_workers':
       case 'local_stt.backlog_resolved':
-      case 'local_stt.transition_paused':
-      case 'local_stt.transition_resumed':
-      case 'local_stt.model_wait':
-      case 'local_stt.model_wait_resolved':
       case 'cloud_stt.incident':
       case 'cloud_stt.incident_resolved':
       case 'cloud_stt.paused':

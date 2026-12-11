@@ -28,9 +28,7 @@ final class SourceIdMigration
 {
     /** legacy source id => new source ids of the same module */
     public const array LEGACY_SOURCES = [
-        'local_stt.status' => [
-            'local_stt.workers', 'local_stt.backlog', 'local_stt.model_paused', 'local_stt.model_wait',
-        ],
+        'local_stt.status' => ['local_stt.workers', 'local_stt.backlog'],
         'cloud_stt.status' => ['cloud_stt.incidents', 'cloud_stt.paused'],
         'cloud_ai.status' => ['cloud_ai.paused'],
     ];

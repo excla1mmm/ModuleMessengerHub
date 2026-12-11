@@ -8,23 +8,12 @@
 - Added `SECURITY.md`; README (en/ru) states the bundled Russian Trusted Root CA: path, SHA-256 fingerprint,
   official source, used only for MAX.
 - Removed `.gitlab-ci.yml` (internal publishing paths); CI is GitHub Actions only.
-- The two GigaAM v4 Local STT sources (`local_stt.model_paused`, `local_stt.model_wait`) declare
-  `min_version` **1.174** — the first ModuleLocalSpeechToText release that serves `GET /workers:modelStatus`
-  (EGOR-76). An older Local STT now shows «update the module to 1.174» instead of the generic hint. The
-  sources page contract test covers the release shape: Cloud STT below 1.120 (`/status` 404) is
-  `api_incompatible` with the 1.120 hint, and absent Cloud AI Supervisor / VoiceAgent are `module_missing`
-  and never polled — no events, no error lines in either case.
 - Cloud AI `/runtime` exists only in the develop branch of ModuleCloudAISupervisor, not in its release: the
   source comment is corrected, a 404 stays `api_incompatible` with the generic update hint;
   `TODO(release)` to set `min_version` once Cloud AI ships it.
 - `docs/publishing.md` checklist updated.
 
 ### Fixed
-- Notification texts followed the console language, not the station interface language: Hub workers are
-  module CLI processes, so Core picked `SSHLanguage` (`en` on the test station) while the web interface was
-  Russian. The delivery worker now sets Core's `PREFERRED_LANG_WEB` flag as the first statement of `start()`,
-  so texts come from `Messages/*.php` in `WebAdminLanguage`. The language is read once per process: after
-  changing the interface language the Hub workers must be restarted (README, EGOR-80).
 - Voicemail audio was never delivered for a real message: Core publishes the `.webm` name before
   WorkerWav2Webm creates it, so preflight saw `attachment.path_missing` and sent the "unavailable" line.
   `PathGuard` now takes the `.wav` INBOX copy (then `.webm`, `.mp3`); a `.wav` removed under the converter
@@ -54,10 +43,6 @@
   because Core's `waitUserEvent()` never returns while AMI is alive: the last missed call of a quiet evening
   waited for the next call. `AmiSourceTicker` now ticks from the AMI idle callback (`setOnIdleCallback`, 1 s,
   Core 2026.1+, re-registered on every reconnect) and on the WorkerSafeScriptsCore ping (fallback for older Core).
-- An HTTP 405 from a module resource is treated like a 404 (`api_not_found`): the hub sends GET only, so
-  "method not allowed" means the installed module version does not serve that route. LocalSTT before EGOR-76
-  answers 405 on `workers:modelStatus`, and the two GigaAM v4 sources now stay `api_incompatible` (an
-  informational «update the module» state) instead of a red error.
 
 ### Changed
 - Stage 3b-6 (station acceptance, docs only): hub 6.7 with AI Supervisor, Cloud AI Supervisor and Local STT
@@ -85,6 +70,11 @@
 - AI Supervisor source (3b-4) read only `/status`; superseded by the entry above (reads `/workers` again).
 
 ### Fixed
+- Notification texts followed the console language, not the station interface language: Hub workers are
+  module CLI processes, so Core picked `SSHLanguage` (`en` on the test station) while the web interface was
+  Russian. The delivery worker now sets Core's `PREFERRED_LANG_WEB` flag as the first statement of `start()`,
+  so texts come from `Messages/*.php` in `WebAdminLanguage`. The language is read once per process: after
+  changing the interface language the Hub workers must be restarted (README, EGOR-80).
 - Stage 3b-3 (station acceptance): the notifications list shows the `api_incompatible` source state
   («update the module») as a yellow informational label, not red. The collector drops Core's token cache once
   after its first key sync, so a package update no longer leaves the new `/status` paths answered with 401
@@ -102,20 +92,6 @@
   scratch files only when they exist (no `SHUTDOWN-ERROR` with a temp path when a worker is stopped).
 
 ### Added
-- GigaAM v4 stop reason for Local STT (EGOR-80, part 2; against ModuleLocalSpeechToText
-  `fix/egor-76-release-blockers`): two new sources read `GET …/module-local-speech-to-text/workers:modelStatus`
-  (it lives on the `/workers` resource, so the hub key needs the same `admin` path `/workers`; Core strips the
-  `:method` suffix before the key check) and emit `local_stt.transition_paused` / `…transition_resumed`
-  (`transition.paused = true` with `reason = "auto_rollback"`, warning) and `local_stt.model_wait` /
-  `…model_wait_resolved` (`wait_for_model = true`: only workers without v4 support are online and jobs are not
-  issued; critical, 120 s debounce). The message names the platform (macOS / Linux (Docker) / Windows); the
-  contract has no worker ids, names or addresses. An older module (404/405, or an answer without `platforms`)
-  stays silent as `api_incompatible`, and `/workers` + `/jobs` keep working. When the module gives no onset
-  time, the hub dates the episode from its first observation. The recovery texts are neutral and list the
-  outcomes: the pair also disappears when the administrator keeps v3 by hand (the pause becomes `manual`) or
-  when every worker of the platform goes offline (`wait_for_model` turns `false`), so they never claim «the
-  rollout resumed» or «a worker loaded the model». 14 new keys in all 29 locales; fixtures and
-  `Tests/check-status-sources.php`.
 - Conditions of status scenarios (step 2 of the wizard): «Notify on recovery» (the recovery event type in the
   rule's event types), minimal importance for Cloud STT incidents (`min_severity`; the recovery of an incident follows
   the importance of the incident), and pause reasons of Cloud AI by group (`filters.reasons`, validated by the Rules
