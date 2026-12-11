@@ -268,8 +268,6 @@
     var STATUS_RECOVERY_KEYS = {
         'local_stt.worker_online': 'MessageStatusWorkerOnline',
         'local_stt.backlog_resolved': 'MessageStatusBacklogResolved',
-        'local_stt.transition_resumed': 'MessageStatusTransitionResumed',
-        'local_stt.model_wait_resolved': 'MessageStatusModelWaitResolved',
         'cloud_stt.incident_resolved': 'MessageStatusIncidentResolved',
         'cloud_stt.resumed': 'MessageStatusResumed',
         'cloud_ai.resumed': 'MessageStatusCloudAiResumed',
@@ -278,17 +276,8 @@
     var STATUS_CODE_KEYS = {
         worker_offline: 'MessageStatusWorkerOffline',
         backlog_no_workers: 'MessageStatusBacklog',
-        incident_open: 'MessageStatusIncident',
-        transition_paused: 'MessageStatusTransitionPaused',
-        wait_for_model: 'MessageStatusModelWait'
+        incident_open: 'MessageStatusIncident'
     };
-    // Worker platforms of the LocalSTT model status; the raw platform code stays in the tooltip only.
-    var STATUS_PLATFORM_KEYS = {
-        macos: 'MessageStatusPlatformMacos',
-        linux: 'MessageStatusPlatformLinux',
-        windows: 'MessageStatusPlatformWindows'
-    };
-    var STATUS_PLATFORM_CODES = ['transition_paused', 'wait_for_model'];
     var STATUS_PAUSE_KEYS = {
         user: 'MessageStatusPausedUser',
         maintenance: 'MessageStatusPausedMaintenance',
@@ -308,8 +297,6 @@
     var STATUS_PAIRS = {
         'local_stt.worker_offline': 'local_stt.worker_online',
         'local_stt.backlog_no_workers': 'local_stt.backlog_resolved',
-        'local_stt.transition_paused': 'local_stt.transition_resumed',
-        'local_stt.model_wait': 'local_stt.model_wait_resolved',
         'cloud_stt.incident': 'cloud_stt.incident_resolved',
         'cloud_stt.paused': 'cloud_stt.resumed',
         'cloud_ai.paused': 'cloud_ai.resumed',
@@ -347,13 +334,7 @@
             || (code === 'processing_paused' ? STATUS_PAUSE_KEYS[ref] : null)
             || STATUS_CODE_KEYS[code]
             || 'MessageStatusUnknown';
-        var phrase = t('module_messenger_hub_' + key);
-        if (STATUS_PLATFORM_CODES.indexOf(code) >= 0 && STATUS_PLATFORM_KEYS[ref]) {
-            phrase += ' · ' + tf('module_messenger_hub_MessageStatusPlatform', {
-                platform: t('module_messenger_hub_' + STATUS_PLATFORM_KEYS[ref])
-            });
-        }
-        return phrase;
+        return t('module_messenger_hub_' + key);
     }
 
     function statusCounterNotes(status) {
@@ -2859,8 +2840,6 @@
         'ai_supervisor.workers': 'robot',
         'local_stt.workers': 'mic',
         'local_stt.backlog': 'mic',
-        'local_stt.model_paused': 'mic',
-        'local_stt.model_wait': 'mic',
         'cloud_stt.incidents': 'mic',
         'cloud_stt.paused': 'mic',
         'cloud_ai.paused': 'sparkle',
@@ -3272,7 +3251,6 @@
             'core.missed_call', 'core.voicemail', 'ai_supervisor.attention_call',
             'ai_supervisor.worker_offline', 'ai_supervisor.worker_online',
             'local_stt.worker_offline', 'local_stt.worker_online', 'local_stt.backlog_no_workers', 'local_stt.backlog_resolved',
-            'local_stt.transition_paused', 'local_stt.transition_resumed', 'local_stt.model_wait', 'local_stt.model_wait_resolved',
             'cloud_stt.incident', 'cloud_stt.incident_resolved', 'cloud_stt.paused', 'cloud_stt.resumed',
             'cloud_ai.paused', 'cloud_ai.resumed',
             'voice_agent.callback_request', 'voice_agent.runtime_down', 'voice_agent.runtime_up',
@@ -3292,10 +3270,6 @@
         'local_stt.worker_online': { code: 'worker_offline', ref: 'sample', counters: { workers_online: 3, workers_total: 3 } },
         'local_stt.backlog_no_workers': { code: 'backlog_no_workers', ref: 'queue', counters: { workers_online: 0, workers_total: 3, jobs_waiting: 12 } },
         'local_stt.backlog_resolved': { code: 'backlog_no_workers', ref: 'queue', counters: { workers_online: 3, workers_total: 3, jobs_waiting: 0 } },
-        'local_stt.transition_paused': { code: 'transition_paused', ref: 'linux', counters: {} },
-        'local_stt.transition_resumed': { code: 'transition_paused', ref: 'linux', counters: {} },
-        'local_stt.model_wait': { code: 'wait_for_model', ref: 'windows', counters: {} },
-        'local_stt.model_wait_resolved': { code: 'wait_for_model', ref: 'windows', counters: {} },
         'cloud_stt.incident': { code: 'incident_open', ref: 'sample', counters: { incidents_open: 1 } },
         'cloud_stt.incident_resolved': { code: 'incident_open', ref: 'sample', counters: { incidents_open: 0 } },
         'cloud_stt.paused': { code: 'processing_paused', ref: 'maintenance', counters: {} },
@@ -3373,10 +3347,6 @@
             case 'local_stt.worker_online':
             case 'local_stt.backlog_no_workers':
             case 'local_stt.backlog_resolved':
-            case 'local_stt.transition_paused':
-            case 'local_stt.transition_resumed':
-            case 'local_stt.model_wait':
-            case 'local_stt.model_wait_resolved':
             case 'cloud_stt.incident':
             case 'cloud_stt.incident_resolved':
             case 'cloud_stt.paused':

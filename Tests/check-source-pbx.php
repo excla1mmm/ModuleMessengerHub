@@ -150,7 +150,7 @@ function coreModelChange(string $model, string $action = 'afterSave', mixed $rec
 
 // ======================= registry and catalog =======================
 $registry = SourceRegistry::default();
-check(count($registry->all()) === 25, 'registry: fourteen sources plus the three 4s-C ones plus the Local STT model status sources');
+check(count($registry->all()) === 23, 'registry: fourteen sources plus the three 4s-C ones');
 check($registry->find(ConfigChangeSource::ID) instanceof ConfigChangeSource, 'registry: config_changed');
 check($registry->find(ExternalIpSource::ID) instanceof ExternalIpSource, 'registry: external_ip_changed');
 check($registry->find(LicenseExpirySource::ID) instanceof LicenseExpirySource, 'registry: license_expiring');

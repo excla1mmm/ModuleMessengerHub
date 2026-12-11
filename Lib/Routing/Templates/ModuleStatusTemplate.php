@@ -25,8 +25,6 @@ final class ModuleStatusTemplate implements TemplateInterface
     private const array RECOVERY_TEXT_KEYS = [
         'local_stt.worker_online' => 'MessageStatusWorkerOnline',
         'local_stt.backlog_resolved' => 'MessageStatusBacklogResolved',
-        'local_stt.transition_resumed' => 'MessageStatusTransitionResumed',
-        'local_stt.model_wait_resolved' => 'MessageStatusModelWaitResolved',
         'cloud_stt.incident_resolved' => 'MessageStatusIncidentResolved',
         'cloud_stt.resumed' => 'MessageStatusResumed',
         'cloud_ai.resumed' => 'MessageStatusCloudAiResumed',
@@ -38,18 +36,6 @@ final class ModuleStatusTemplate implements TemplateInterface
         'worker_offline' => 'MessageStatusWorkerOffline',
         'backlog_no_workers' => 'MessageStatusBacklog',
         'incident_open' => 'MessageStatusIncident',
-        'transition_paused' => 'MessageStatusTransitionPaused',
-        'wait_for_model' => 'MessageStatusModelWait',
-    ];
-
-    /** Codes whose `ref` is a worker platform of the LocalSTT model status contract. */
-    private const array PLATFORM_CODES = ['transition_paused', 'wait_for_model'];
-
-    /** platform => catalog key of the human platform name (no ids, no host names). */
-    private const array PLATFORM_TEXT_KEYS = [
-        'macos' => 'MessageStatusPlatformMacos',
-        'linux' => 'MessageStatusPlatformLinux',
-        'windows' => 'MessageStatusPlatformWindows',
     ];
 
     /** code => ref => catalog key, where the reason changes the words. */
@@ -86,15 +72,6 @@ final class ModuleStatusTemplate implements TemplateInterface
             $lines[] = $texts->t($moduleKey);
         }
         $lines[] = $texts->t('module_messenger_hub_' . $this->textKey($event->eventType, $code, $ref));
-
-        // the GigaAM v4 model status names the platform (macOS, Linux/Docker, Windows): the contract has
-        // no worker ids or names, so this is the only place detail and it stays a fixed word
-        $platformKey = self::PLATFORM_TEXT_KEYS[$ref] ?? null;
-        if ($platformKey !== null && in_array($code, self::PLATFORM_CODES, true)) {
-            $lines[] = $texts->t('module_messenger_hub_MessageStatusPlatform', [
-                'platform' => $texts->t('module_messenger_hub_' . $platformKey),
-            ]);
-        }
 
         $notes = [];
         $counters = is_array($status['counters'] ?? null) ? $status['counters'] : [];
