@@ -41,7 +41,7 @@ final class LocalSttSnapshot
     public const string JOBS_API_PATH = '/api/v3/module-local-speech-to-text/jobs';
     /**
      * Custom method of the `/workers` resource (GET /workers:modelStatus, ModuleLocalSpeechToText
-     * EGOR-76, first release 1.174). Core strips the `:method` suffix before the key check
+     * EGOR-76). Core strips the `:method` suffix before the key check
      * (ApiKeyPermissionChecker::extractBasePath), so the hub key needs the base WORKERS_API_PATH only.
      */
     public const string MODEL_STATUS_PATH = '/pbxcore/api/v3/module-local-speech-to-text/workers:modelStatus';
@@ -182,11 +182,11 @@ final class LocalSttSnapshot
 
     /**
      * GigaAM v4 rollout state of every platform from `GET /workers:modelStatus` (ModuleLocalSpeechToText
-     * EGOR-76, first release 1.174). An older module does not serve the custom method: Core answers 405, the
-     * REST client maps it to `api_not_found`, and ModuleStatusSource turns it into `api_incompatible` —
-     * no events, no log noise. An answer without `platforms` (a module build that does not speak the
-     * contract yet) is reported the same way. Field-level gaps never become guesses: an unknown/invalid
-     * platform row is skipped, a pause with another reason (`manual`) is not an event.
+     * EGOR-76). An older module does not serve the custom method: Core answers 405, the REST client maps
+     * it to `api_not_found`, and ModuleStatusSource turns it into `api_incompatible` — no events, no log
+     * noise. An answer without `platforms` (a module build that does not speak the contract yet) is
+     * reported the same way. Field-level gaps never become guesses: an unknown/invalid platform row is
+     * skipped, a pause with another reason (`manual`) is not an event.
      *
      * @param array<string, mixed> $data PBXApiResult data of `/workers:modelStatus`
      * @return array{state: string, since: int, issues: list<array<string, mixed>>, counters: array<string, int>}

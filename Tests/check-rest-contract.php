@@ -314,11 +314,8 @@ use Modules\ModuleMessengerHub\Lib\Sources\SourceCatalog;
     check($byId['local_stt.workers']['group_name'] !== $byId['local_stt.workers']['group_key'], 'speech group name is translated');
     check($byId['cloud_stt.incidents']['update_to'] === '1.120' && $byId['cloud_stt.paused']['update_to'] === '1.120', 'update_to carries the Cloud STT /status minimal version');
     check(
-        $byId['local_stt.model_paused']['update_to'] === '1.174' && $byId['local_stt.model_wait']['update_to'] === '1.174',
-        'update_to carries the LocalSTT workers:modelStatus minimal version'
-    );
-    check(
         $byId['local_stt.workers']['update_to'] === '' && $byId['local_stt.backlog']['update_to'] === ''
+        && $byId['local_stt.model_paused']['update_to'] === '' && $byId['local_stt.model_wait']['update_to'] === ''
         && $byId['cloud_ai.paused']['update_to'] === '' && $byId['ai_supervisor.workers']['update_to'] === '',
         'sources that read existing resources have no minimal version'
     );

@@ -122,10 +122,10 @@ final class ModuleStatusSource implements SourceInterface
             'module' => 'ModuleLocalSpeechToText',
             'reader' => self::READER_LOCAL_STT_MODEL,
             'paths' => [LocalSttSnapshot::MODEL_STATUS_API_PATH],
-            // /workers:modelStatus ships with ModuleLocalSpeechToText 1.174 (EGOR-76): an older module
-            // answers 405, which the client reports as api_not_found -> api_incompatible, and the sources
-            // page names the release that serves it.
-            'min_version' => '1.174',
+            // /workers:modelStatus exists only in ModuleLocalSpeechToText EGOR-76 (not released yet):
+            // an older module answers 405, which the client reports as api_not_found -> api_incompatible.
+            // TODO(release): set min_version to the first LocalSTT release that serves workers:modelStatus.
+            'min_version' => '',
             'rules' => [
                 [
                     // the module pauses the GigaAM v4 rollout after an automatic rollback; the v3 model
@@ -142,8 +142,7 @@ final class ModuleStatusSource implements SourceInterface
             'module' => 'ModuleLocalSpeechToText',
             'reader' => self::READER_LOCAL_STT_MODEL,
             'paths' => [LocalSttSnapshot::MODEL_STATUS_API_PATH],
-            // the same custom method as the pause source: first served by LocalSTT 1.174
-            'min_version' => '1.174',
+            'min_version' => '',
             'rules' => [
                 [
                     // jobs are not issued at all while no online worker has v4 loaded: critical. The
