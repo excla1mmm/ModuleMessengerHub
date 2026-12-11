@@ -353,7 +353,7 @@ interface SourceInterface
 | ModuleCloudAISupervisor | `cloud_ai.paused` / `cloud_ai.resumed` | `GET …/module-cloud-ai-supervisor/runtime` (с первого релиза, v1.2): `pause.paused`, `pause.pause_reason` (= `ref`), `pause.paused_at` (= `since`), `summary.analysis_pending` (счётчик) | ✅ `read` на `/runtime` (`RestRequestContext::isAdministrator` принимает `read` для GET) | `<source>:processing_paused:<reason>:<episode since>` | 3b-5 ✅ |
 | ModuleLocalSpeechToText | `local_stt.worker_offline` (+ `…_online`) | `GET …/module-local-speech-to-text/workers` (`id`, `status`, `last_seen`, `created_at`): офлайн = статус не `online` или `last_seen` старше 900 с (`STTWorker::markStaleOffline`); `ref` = первые 12 hex `sha256("ModuleLocalSpeechToText:<id>")` | ⚠️ модуль требует `admin` на `/workers` для ключа: ключ хаба получает `admin` ровно на этот путь (Plan/07) | `<source>:worker_offline:<ref>:<episode since>`, `since` = `last_seen` (нет — `created_at`) | 3b-5 ✅ |
 | ModuleLocalSpeechToText | `local_stt.backlog_no_workers` (+ `…_resolved`) | `/workers` (как выше) и, только пока ни один воркер не онлайн, `GET …/module-local-speech-to-text/jobs?status=pending&limit=1` (число задач — `pagination.total_items`; самая старая — вторым запросом `offset=total-1`, список идёт по `id` по убыванию): есть ждущие задачи и нет онлайн-воркера ≥ 600 с, `ref = queue`, `since` = max(последний `last_seen`, `created_at` самой старой ждущей задачи) | ⚠️ `admin` ровно на `/workers` и `/jobs` | `<source>:backlog_no_workers:queue:<episode since>` | 3b-5 ✅ |
-| ModuleLocalSpeechToText | `local_stt.transition_paused` (+ `…_resumed`), `local_stt.model_wait` (+ `…_resolved`) | `GET …/module-local-speech-to-text/workers:modelStatus` (только EGOR-76, custom-метод ресурса `/workers`): `data.platforms.{macos,linux,windows}` с `transition.paused`/`transition.reason` и `wait_for_model`; `ref` = платформа | ⚠️ `admin` на базовый путь `/workers`: ядро отрезает суффикс `:modelStatus` до проверки ключа (`ApiKeyPermissionChecker::extractBasePath`) | `<source>:<code>:<platform>:<episode since>`; времени начала в контракте нет — `since` = первое наблюдение хаба | EGOR-80 (ждёт релиз LocalSTT) |
+| ModuleLocalSpeechToText | `local_stt.transition_paused` (+ `…_resumed`), `local_stt.model_wait` (+ `…_resolved`) | `GET …/module-local-speech-to-text/workers:modelStatus` (с 1.174, custom-метод ресурса `/workers`): `data.platforms.{macos,linux,windows}` с `transition.paused`/`transition.reason` и `wait_for_model`; `ref` = платформа | ⚠️ `admin` на базовый путь `/workers`: ядро отрезает суффикс `:modelStatus` до проверки ключа (`ApiKeyPermissionChecker::extractBasePath`) | `<source>:<code>:<platform>:<episode since>`; времени начала в контракте нет — `since` = первое наблюдение хаба | EGOR-80 ✅ (LocalSTT 1.174) |
 | ModuleCloudSpeechToText | `cloud_stt.incident` (+ `…_resolved`), `cloud_stt.paused` / `cloud_stt.resumed` | `GET …/module-cloud-speech-to-text/status` (с 1.120): `incident_open` (ref = публичный id инцидента) и `processing_paused` (ref `user`/`maintenance`/`recovery_blocked`) | ✅ `read` только на `/status` | `<source>:<code>:<ref>:<episode since>`, подтверждённый инцидент не алертит повторно | 3b-1 ✅; единственный модуль с `/status` (решение 23.11.2026) |
 | ModuleVoiceAgent | `voice_agent.callback_request` | `GET /pbxcore/api/v3/module-voice-agent/callbacks` — новые заявки на перезвон | ✅ `read` | `va_callback:{id}` | 1 ✅ (1.3) |
 | ModuleVoiceAgent | `voice_agent.runtime_down/up` | `GET …/module-voice-agent/runtime` (`health`, `agents`) | ✅ `read` | `va_runtime:{state}:{since}` | 1 ✅ (1.3) |
@@ -520,7 +520,8 @@ Router сравнивает его с `subject.module_status.ref` событий
   `backlog_no_workers`: ждущие задачи есть, онлайн-воркеров нет ≥ 600 с. Если `since` в эпизоде сдвигается,
   это тот же инцидент (правило «движущегося `since`» выше).
 - **Local STT, переход на GigaAM v4 (EGOR-80)**: `GET …/workers:modelStatus` — custom-метод ресурса `/workers`
-  (появился в ветке `fix/egor-76-release-blockers`, MR !25; в релизах до неё метода нет). Ответ —
+  (появился в ветке `fix/egor-76-release-blockers`, MR !25; первый выпуск с методом — **1.174**, у более
+  старых модулей `update_to` = 1.174). Ответ —
   `data.platforms.{macos,linux,windows}`, у платформы `selected_model_id`, `transition.{state,paused,reason,activated}`
   и `wait_for_model`; данных о воркерах (id, имена, адреса, ключи, пути) в контракте нет.
   `transition.paused = true` **и** `transition.reason = "auto_rollback"` → `transition_paused` (warning: v3
@@ -543,8 +544,9 @@ Router сравнивает его с `subject.module_status.ref` событий
 - **Доступность при старом модуле**: 404 (или 405 на custom-методе: ядро отвечает «Method not allowed», когда
   установленная версия модуля метода не знает; клиент приводит 405 к `api_not_found`) на ресурсе →
   `api_incompatible` (в интерфейсе — «Нужно обновить
-  модуль», `settings:getSources` отдаёт `update_to`; минимальная версия задана только у Cloud STT — 1.120,
-  у остальных пусто), курсор сбрасывается, ошибок в лог нет; после обновления модуля — тихий базлайн.
+  модуль», `settings:getSources` отдаёт `update_to`; минимальная версия задана у Cloud STT — 1.120 и у двух
+  источников GigaAM v4 LocalSTT — 1.174, у остальных пусто), курсор сбрасывается, ошибок в лог нет; после
+  обновления модуля — тихий базлайн.
   Ответ без `platforms` (старая сборка LocalSTT под тем же путём) — тот же `api_incompatible`, а не ошибка и
   не «восстановление». 403 на ресурсе при исправном ключе (после самолечения ключа) → `api_forbidden`
   («Модуль не даёт доступа к данным»).

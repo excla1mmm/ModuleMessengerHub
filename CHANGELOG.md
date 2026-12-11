@@ -8,6 +8,12 @@
 - Added `SECURITY.md`; README (en/ru) states the bundled Russian Trusted Root CA: path, SHA-256 fingerprint,
   official source, used only for MAX.
 - Removed `.gitlab-ci.yml` (internal publishing paths); CI is GitHub Actions only.
+- The two GigaAM v4 Local STT sources (`local_stt.model_paused`, `local_stt.model_wait`) declare
+  `min_version` **1.174** — the first ModuleLocalSpeechToText release that serves `GET /workers:modelStatus`
+  (EGOR-76). An older Local STT now shows «update the module to 1.174» instead of the generic hint. The
+  sources page contract test covers the release shape: Cloud STT below 1.120 (`/status` 404) is
+  `api_incompatible` with the 1.120 hint, and absent Cloud AI Supervisor / VoiceAgent are `module_missing`
+  and never polled — no events, no error lines in either case.
 - Cloud AI `/runtime` exists only in the develop branch of ModuleCloudAISupervisor, not in its release: the
   source comment is corrected, a 404 stays `api_incompatible` with the generic update hint;
   `TODO(release)` to set `min_version` once Cloud AI ships it.
