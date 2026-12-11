@@ -1,4 +1,4 @@
-# Publishing (not done yet)
+# Publishing
 
 The module is free and open source (GPL-3.0-or-later). It will be published through
 [mikopbx/module-applications](https://github.com/mikopbx/module-applications) — notes from reading that repository on
@@ -38,10 +38,12 @@ The shared `mikopbx/.github-workflows/extension-publish.yml` used by MIKO module
       (`HubApiKey::remove()` is called from `Setup`).
 - [x] `LICENSE` (GPL) is inside the package built by `scripts/package-module.sh` (the build fails without it).
 - [x] `.gitlab-ci.yml` removed (it held MIKO internal paths); CI is GitHub Actions only.
-- [ ] Install test without outbound network in the module-applications container: workers survive without
-      uncaught exceptions.
-- [ ] Declare only the architectures we test; note the container tests the current PBX image only.
-- [ ] Release order: Cloud STT >= 1.120 and a ModuleCloudAISupervisor release that contains `/runtime` must be
-      published before the hub requires them; then set `min_version` of `cloud_ai.paused`
-      (`TODO(release)` in `ModuleStatusSource`). Until then the hub shows the generic "update the module" hint.
-- [ ] Version format `X.Y[.Z]` growing between uploads.
+- [x] Install test without outbound network: run by the module-applications PR checks (x86_64, arm64); before that
+      the release build passed the station check of EGOR-102 (11.12.2026: install/upgrade, 23 sources available,
+      no `Uncaught`/`Throwable`).
+- [x] Architectures: x86_64 and arm64, both covered by the module-applications install test (the container tests
+      the current PBX image only).
+- [x] Release order (owner decision 11.12.2026): the hub is released **without** waiting for Cloud STT 1.120 and
+      ModuleCloudAISupervisor `/runtime`. Until they ship, those sources show the "update the module" hint (Cloud STT)
+      or stay calm (Cloud AI); `min_version` of `cloud_ai.paused` stays `TODO(release)` in `ModuleStatusSource`.
+- [x] Version format `X.Y[.Z]` growing between uploads (CI packages `1.<run number>`).
