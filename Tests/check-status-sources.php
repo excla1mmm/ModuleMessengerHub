@@ -222,6 +222,20 @@ final class StatusProbe implements ModuleStatusProbe
     }
 }
 
+/** Every module not named in the map is installed and enabled (the release scenarios below). */
+final class StatusProbeMap implements ModuleStatusProbe
+{
+    /** @param array<string, string> $statuses moduleUniqueID => SourceAvailability */
+    public function __construct(private readonly array $statuses)
+    {
+    }
+
+    public function status(string $moduleUniqueId): string
+    {
+        return $this->statuses[$moduleUniqueId] ?? SourceAvailability::AVAILABLE;
+    }
+}
+
 function statusPass(
     array $sources,
     RestReader $rest,
@@ -869,6 +883,91 @@ statusPass([$cai], new StatusPathReader([$runtimePath => $runtime(['paused' => t
 check(statusRows($hs2) === [], 'compat /status era: an announced Cloud AI pause is not re-announced by the /runtime reader');
 $report = statusPass([$cai], new StatusPathReader([]), $ss2, new EventStore($hs2), $tr + 120);
 check(($report[ModuleStatusSource::SOURCE_CLOUD_AI_PAUSED]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE, 'cloud AI runtime: 404 is api_incompatible');
+
+// ======================= release 11.12: Cloud STT below 1.120, Cloud AI / VoiceAgent absent =======================
+// The hub is released without Cloud STT 1.120, Cloud AI Supervisor and VoiceAgent (owner decision 11.12).
+// Such a station must show a calm source state: the availability is informational, nothing is emitted and
+// an absent module is never polled (so there is no request to fail and no error line to write).
+$releaseProbe = new StatusProbeMap([
+    'ModuleCloudAISupervisor' => SourceAvailability::MODULE_MISSING,
+    'ModuleVoiceAgent' => SourceAvailability::MODULE_MISSING,
+]);
+$absentSources = [
+    statusSource(ModuleStatusSource::SOURCE_CLOUD_AI_PAUSED),
+    new \Modules\ModuleMessengerHub\Lib\Sources\Modules\VaRuntimeSource(),
+    new \Modules\ModuleMessengerHub\Lib\Sources\Modules\VaCallbackSource(),
+];
+$hrel = hubTestDatabase();
+$rrel = new SourceStateRepository($hrel);
+$erel = new EventStore($hrel);
+$rest = new StatusPathReader([]);
+$report = statusPass($absentSources, $rest, $rrel, $erel, $tr, $releaseProbe);
+foreach ($absentSources as $source) {
+    check(
+        ($report[$source->id()]['status'] ?? '') === SourceAvailability::MODULE_MISSING,
+        "release: {$source->id()} reports module_missing while the module is absent"
+    );
+    check(
+        $rrel->get($source->id())['availability'] === SourceAvailability::MODULE_MISSING
+        && $rrel->get($source->id())['last_poll_at'] !== null,
+        "release: {$source->id()} stores the calm state without a poll error"
+    );
+}
+check($rest->calls === 0, 'release: an absent module is never polled, so nothing can fail or be logged as an error');
+check(statusRows($hrel) === [], 'release: absent Cloud AI / VoiceAgent produce no events');
+$report = statusPass($absentSources, new StatusPathReader([]), $rrel, $erel, $tr + 60, $releaseProbe);
+check(
+    ($report['voice_agent.runtime']['status'] ?? '') === SourceAvailability::MODULE_MISSING,
+    'release: the calm state is stable on the next pass'
+);
+// a path of a module that is not installed never enters the hub key: the key request itself stays valid
+$keyPaths = ApiKeyPaths::compute(
+    SourceRegistry::default()->pollSources(),
+    static fn (string $id): bool => true,
+    static fn (string $module): string => in_array($module, ['ModuleCloudAISupervisor', 'ModuleVoiceAgent'], true)
+        ? SourceAvailability::MODULE_MISSING
+        : SourceAvailability::AVAILABLE
+);
+check(
+    !in_array('/api/v3/module-cloud-ai-supervisor/runtime', $keyPaths, true)
+    && !in_array('/api/v3/module-voice-agent/callbacks', $keyPaths, true)
+    && !in_array('/api/v3/module-voice-agent/runtime', $keyPaths, true),
+    'release: an absent module keeps its paths out of the hub key'
+);
+check(
+    in_array('/api/v3/module-cloud-speech-to-text/status', $keyPaths, true),
+    'release: an installed Cloud STT keeps its /status path (the calm state is not a key problem)'
+);
+check(
+    \Modules\ModuleMessengerHub\Lib\Sources\SourceCatalog::availabilityKey(SourceAvailability::MODULE_MISSING) !== null,
+    'release: module_missing has its own calm text in the sources page'
+);
+check(
+    \Modules\ModuleMessengerHub\Lib\Sources\SourceCatalog::availabilityKey(SourceAvailability::API_INCOMPATIBLE) !== null,
+    'release: api_incompatible has its own "update the module" text in the sources page'
+);
+
+// Cloud STT installed, but older than 1.120: GET /status is 404 -> api_incompatible, not a failure
+$hold = hubTestDatabase();
+$ostates = new SourceStateRepository($hold);
+$oevents = new EventStore($hold);
+$report = statusPass($cloudBoth, new StatusPathReader([]), $ostates, $oevents, $tr);
+foreach ($cloudBoth as $source) {
+    check(
+        ($report[$source->id()]['status'] ?? '') === SourceAvailability::API_INCOMPATIBLE,
+        "release: Cloud STT below 1.120 is api_incompatible for {$source->id()}, not an error"
+    );
+    check(
+        $ostates->get($source->id())['last_error_code'] === 'api_incompatible'
+        && $ostates->get($source->id())['cursor'] === [],
+        "release: {$source->id()} stores the hint and a fresh baseline, no cursor is diffed"
+    );
+    check(
+        \Modules\ModuleMessengerHub\Lib\Sources\SourceCatalog::minVersion($source->id()) === '1.120',
+        "release: {$source->id()} names the release that serves /status"
+    );
+}
+check(statusRows($hold) === [], 'release: an older Cloud STT produces no events');
 
 // ======================= split migration: legacy per-module sources =======================
 $legacyStatus = ['local_stt.status', 'cloud_stt.status', 'cloud_ai.status'];
