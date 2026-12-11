@@ -105,10 +105,7 @@
   issued; critical, 120 s debounce). The message names the platform (macOS / Linux (Docker) / Windows); the
   contract has no worker ids, names or addresses. An older module (404/405, or an answer without `platforms`)
   stays silent as `api_incompatible`, and `/workers` + `/jobs` keep working. When the module gives no onset
-  time, the hub dates the episode from its first observation. The recovery texts are neutral and list the
-  outcomes: the pair also disappears when the administrator keeps v3 by hand (the pause becomes `manual`) or
-  when every worker of the platform goes offline (`wait_for_model` turns `false`), so they never claim «the
-  rollout resumed» or «a worker loaded the model». 14 new keys in all 29 locales; fixtures and
+  time, the hub dates the episode from its first observation. 14 new keys in all 29 locales; fixtures and
   `Tests/check-status-sources.php`.
 - Conditions of status scenarios (step 2 of the wizard): «Notify on recovery» (the recovery event type in the
   rule's event types), minimal importance for Cloud STT incidents (`min_severity`; the recovery of an incident follows
