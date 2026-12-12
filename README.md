@@ -103,6 +103,9 @@ removed from the chat" without endless retries.
   proxy set in the module settings). MAX audio is uploaded to the upload address MAX returns, a CDN host
   under `*.okcdn.ru` / `*.mycdn.me` (the bot token is never sent there). Attachments additionally read
   call recordings through the PBX's own REST API on `127.0.0.1`.
+- The "External IP address" source (on by default) asks Core for the PBX's external address
+  (`sysinfo:getExternalIpInfo`) every 15 minutes by default (`external_ip_poll_min`). Core then makes an HTTPS
+  request to `checkip.amazonaws.com`; no PBX data is sent. Switch the source off to stop these requests.
 - A Telegram bot token from @BotFather and/or a MAX bot token from business.max.ru.
 
 ## Security and privacy

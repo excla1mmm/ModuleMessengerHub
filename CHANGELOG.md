@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Release preparation
+- README (en/ru) states the outgoing lookup of the "External IP address" source: Core contacts
+  `checkip.amazonaws.com` (AI review of module-applications PR #17, SEC-004).
 - `module.json`: developer `MIKOLAB`, support e-mail `ebek@miko.ru` (also in README).
 - `LICENSE` is packaged; the package check fails without it.
 - Added `SECURITY.md`; README (en/ru) states the bundled Russian Trusted Root CA: path, SHA-256 fingerprint,
