@@ -14,6 +14,13 @@
 - `docs/publishing.md` checklist updated.
 
 ### Fixed
+- Admin UI: the rule wizard asked Core v3 `/extensions` for the employee list and read `data.items`, while Core
+  answers a bare `data[]` with no user id — «Сотрудники» opened empty («Ничего не найдено») and the bot chat
+  employee select had no options. Employees now come from `/employees` (`id` is `m_Users.id`, the value
+  `filters.user_ids` and `linked_user_id` store), providers read `/providers` as an array and are labelled by
+  `note`, then `username`/`host`, both lists are unwrapped by one `listFrom()` helper (`data[]` /
+  `data.items` / `data.data`), and a broken or empty answer shows «Список не загрузился» with a retry instead of
+  an empty dropdown (EGOR-122).
 - Voicemail audio was never delivered for a real message: Core publishes the `.webm` name before
   WorkerWav2Webm creates it, so preflight saw `attachment.path_missing` and sent the "unavailable" line.
   `PathGuard` now takes the `.wav` INBOX copy (then `.webm`, `.mp3`); a `.wav` removed under the converter

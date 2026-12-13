@@ -44,6 +44,7 @@
         rulesError: null,
         providers: [],
         providersLoaded: false,
+        providersFailed: false,
         ruleWizard: null
     };
 
@@ -114,6 +115,25 @@
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    }
+
+    // List payload of Core REST v3 (`{result: true, data: [...]}`) versus the hub's own resources
+    // (`data.items`) and older shapes (`data.data`). One place decides how a list is unwrapped;
+    // null means the payload has no list at all (a broken response, not an empty one).
+    function listFrom(data) {
+        if (Array.isArray(data)) {
+            return data;
+        }
+        if (!data || typeof data !== 'object') {
+            return null;
+        }
+        if (Array.isArray(data.items)) {
+            return data.items;
+        }
+        if (Array.isArray(data.data)) {
+            return data.data;
+        }
+        return null;
     }
 
     function startOfToday() {
@@ -1413,26 +1433,31 @@
             done();
             return;
         }
-        coreGet('/extensions', { limit: 500 }, function (data) {
-            var items = data.items || [];
+        // Core v3 `/employees` is the employee list of the PBX: `data.data[]` with `id` = m_Users.id,
+        // the same id `filters.user_ids` and `linked_user_id` store. `/extensions` is a bare extension
+        // list without a user id and stays out of this.
+        coreGet('/employees', { limit: 500, order_by: 'username', order_direction: 'ASC' }, function (data) {
+            var items = listFrom(data);
             var seen = {};
             var list = [];
-            for (var i = 0; i < items.length; i++) {
+            for (var i = 0; items !== null && i < items.length; i++) {
                 var item = items[i];
-                var userId = Number(item.userid);
+                var userId = Number(item.id);
                 if (!userId || seen[userId]) {
                     continue;
                 }
                 seen[userId] = true;
-                var name = item.callerid || item.number || ('#' + userId);
+                var name = item.user_username || item.username || item.number || ('#' + userId);
                 var number = item.number ? String(item.number) : '';
                 var label = (number !== '' && String(name).indexOf(number) === -1) ? name + ' (' + number + ')' : name;
                 list.push({ id: userId, label: label });
             }
             list.sort(function (a, b) { return a.label.localeCompare(b.label); });
             state.employees = list;
-            state.employeesLoaded = true;
-            state.employeesFailed = false;
+            // An empty or shapeless answer is a broken response, not «no employees»: the filter would
+            // silently read as «all» and the operator would see «nothing found». Offer a retry instead.
+            state.employeesLoaded = list.length > 0;
+            state.employeesFailed = list.length === 0;
             done();
         }, function () {
             state.employeesLoaded = false;
@@ -2521,21 +2546,28 @@
             done();
             return;
         }
+        // Core v3 `/providers` returns a bare array in `data` (`{id, type, note, username, host, ...}`);
+        // `id` is the provider uniqid that status events and `filters.providers` carry.
         coreGet('/providers', { limit: 200 }, function (data) {
-            var items = data.items || [];
+            var items = listFrom(data);
             var list = [];
-            for (var i = 0; i < items.length; i++) {
+            for (var i = 0; items !== null && i < items.length; i++) {
                 var provider = items[i];
                 var id = String(provider.id !== undefined ? provider.id : (provider.provider_id || ''));
                 if (id === '') { continue; }
-                var label = provider.description || provider.username || ('#' + id);
+                // `note` is the operator-set provider name; `represent` carries icon HTML, so it stays out.
+                var label = provider.note || provider.username || provider.host || ('#' + id);
                 list.push({ id: id, label: label });
             }
             state.providers = list;
-            state.providersLoaded = true;
+            // No providers at all is a valid state; a shapeless answer is not.
+            state.providersLoaded = items !== null;
+            state.providersFailed = items === null;
             done();
         }, function () {
+            state.providers = [];
             state.providersLoaded = false;
+            state.providersFailed = true;
             done();
         });
     }
@@ -2924,9 +2956,15 @@
             html += '</div></div>';
         }
         if (wizardSupportsProviders(w.eventTypes)) {
-            html += '<div class="field"><label>' + esc(t('module_messenger_hub_WizardProviders')) + '</label>'
+            html += '<div class="field' + (state.providersFailed ? ' error' : '') + '" id="mh-cond-providers-field">'
+                + '<label>' + esc(t('module_messenger_hub_WizardProviders')) + '</label>'
                 + '<div class="ui multiple search selection dropdown mh-cond-dropdown" id="mh-cond-providers" tabindex="0">'
-                + '<input type="hidden"><span class="default text">' + esc(t('module_messenger_hub_FilterAll')) + '</span><div class="menu"></div></div></div>';
+                + '<input type="hidden"><span class="default text">' + esc(t('module_messenger_hub_FilterAll')) + '</span><div class="menu"></div></div>'
+                + (state.providersFailed
+                    ? '<span class="mh-help">' + esc(t('module_messenger_hub_WizardListFailed'))
+                        + ' <a href="#" data-action="retry-providers">' + esc(t('module_messenger_hub_CommonRetry')) + '</a></span>'
+                    : '')
+                + '</div>';
         }
         if (w.eventTypes.indexOf('ai_supervisor.attention_call') >= 0) {
             var range = w.filters.quality_score || {};
@@ -3067,7 +3105,15 @@
         $form.on('click.wizard', '[data-action="retry-employees"]', function (event) {
             event.preventDefault();
             state.employeesFailed = false;
-            loadEmployees(function () { renderWizardConditions(); });
+            loadEmployees(function () {
+                renderWizardConditions();
+                if (state.botsLoaded) { renderBots(); }
+            });
+        });
+        $form.on('click.wizard', '[data-action="retry-providers"]', function (event) {
+            event.preventDefault();
+            state.providersFailed = false;
+            loadProviders(function () { renderWizardConditions(); });
         });
         $form.on('change.wizard', '#mh-retract-enabled input', function () {
             var w = state.ruleWizard;
@@ -3785,7 +3831,10 @@
 
         loadCatalog(function () {
             buildTypeMenu();
-            loadEmployees(function () {});
+            loadEmployees(function () {
+                // The chat rows carry the employee select, so a late employee list has to repaint them.
+                if (state.botsLoaded) { renderBots(); }
+            });
             loadProviders(function () {});
             loadBots(true);
             loadRules();
