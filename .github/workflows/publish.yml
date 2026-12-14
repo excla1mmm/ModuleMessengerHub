@@ -13,7 +13,6 @@ permissions:
 
 jobs:
   publish:
-    # TODO: switch to @master after mikopbx/.github-workflows#1 is merged
-    uses: mikopbx/.github-workflows/.github/workflows/extension-publish-public.yml@public-module-publish
+    uses: mikopbx/.github-workflows/.github/workflows/extension-publish-public.yml@master
     secrets:
       MIKOLAB_PUBLISHER_TOKEN: ${{ secrets.MIKOLAB_PUBLISHER_TOKEN }}
