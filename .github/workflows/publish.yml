@@ -1,6 +1,6 @@
-# Publication through the shared public workflow of MikoPBX: the repository stays here, only the publisher keys are
-# needed (repository secrets). develop → development build (GitHub prerelease); master → GitHub release + registration
-# on the MikoPBX release server (prerelease in the vendor cabinet until promoted).
+# Publication through the shared public workflow of MikoPBX: the repository stays here, the only secret is the
+# publisher token MIKOLAB_PUBLISHER_TOKEN. develop → development build (GitHub prerelease); master → upload to the
+# MikoPBX Publisher API as a draft (publish it in the MIKO cabinet).
 name: Publish
 
 on:
@@ -19,5 +19,4 @@ jobs:
       initial_version: "1.1"
       release_now: "false"
     secrets:
-      MIKO_LIC_REST_VENDOR_ID: ${{ secrets.MIKO_LIC_REST_VENDOR_ID }}
-      MIKO_LIC_REST_API_KEY: ${{ secrets.MIKO_LIC_REST_API_KEY }}
+      MIKOLAB_PUBLISHER_TOKEN: ${{ secrets.MIKOLAB_PUBLISHER_TOKEN }}
