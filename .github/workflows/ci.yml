@@ -1,7 +1,5 @@
 # Tests and an installable package on every push to develop and master, and on pull requests.
-# A push to master also publishes the package the same way as the owner's GitLab modules
-# (infrastructure/ci-templates/module-publish.yml): upload to files.miko.ru over WebDAV, then
-# register the release on lic.miko.ru. See docs/publishing.md.
+# Nothing is published from here: releases go through mikopbx/module-applications (see docs/publishing.md).
 name: CI
 
 on:
@@ -14,14 +12,9 @@ on:
 permissions:
   contents: read
 
-env:
-  MODULE_ID: ModuleMessengerHub
-  WEBDAV_DIR: /update.miko.ru/MikoPBXPlugins/ModuleMessengerHub
-
 concurrency:
   group: ci-${{ github.ref }}
-  # never cancel a running publication on master
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -53,9 +46,6 @@ jobs:
   package:
     name: Package
     needs: test
-    outputs:
-      version: ${{ steps.build.outputs.version }}
-      artifact: ${{ steps.build.outputs.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -76,11 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/package-module.sh "$RUNNER_TEMP/build"
-          {
-            echo "file=$RUNNER_TEMP/build/ModuleMessengerHub.${VERSION}.zip"
-            echo "name=ModuleMessengerHub-${VERSION}-${GITHUB_REF_NAME//\//-}"
-            echo "version=${VERSION}"
-          } >> "$GITHUB_OUTPUT"
+          echo "file=$RUNNER_TEMP/build/ModuleMessengerHub.${VERSION}.zip" >> "$GITHUB_OUTPUT"
+          echo "name=ModuleMessengerHub-${VERSION}-${GITHUB_REF_NAME//\//-}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -88,97 +75,3 @@ jobs:
           path: ${{ steps.build.outputs.file }}
           if-no-files-found: error
           retention-days: 30
-
-  publish:
-    name: Publish (files.miko.ru + lic.miko.ru)
-    needs: package
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write   # tag v<version> after a successful registration
-    env:
-      VERSION: ${{ needs.package.outputs.version }}
-      OWNCLOUD_AUTH: ${{ secrets.OWNCLOUD_AUTH }}
-      WEBDAV_ROOT: ${{ secrets.WEBDAV_ROOT }}
-      SHARE_API_URL: ${{ secrets.SHARE_API_URL }}
-      MIKO_LIC_HOST: ${{ secrets.MIKO_LIC_HOST }}
-      MIKO_LIC_VENDOR_ID: ${{ secrets.MIKO_LIC_VENDOR_ID }}
-      MIKO_LIC_API_KEY: ${{ secrets.MIKO_LIC_API_KEY }}
-      # 'false' = prerelease, promote it in the vendor cabinet; 'true' = visible to clients at once
-      RELEASE_NOW: ${{ vars.RELEASE_NOW || 'false' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.package.outputs.artifact }}
-          path: dist
-
-      - name: Check secrets and tools
-        run: |
-          set -euo pipefail
-          missing=0
-          for v in OWNCLOUD_AUTH WEBDAV_ROOT SHARE_API_URL MIKO_LIC_HOST MIKO_LIC_VENDOR_ID MIKO_LIC_API_KEY; do
-            if [ -z "${!v:-}" ]; then echo "::error::repository secret $v is not set"; missing=1; fi
-          done
-          [ "$missing" = 0 ] || exit 1
-          sudo apt-get update -qq && sudo apt-get install -y -qq libxml-xpath-perl jq > /dev/null
-          MODULE_FILE="${MODULE_ID}.${VERSION}.zip"
-          test -f "dist/${MODULE_FILE}"
-          echo "MODULE_FILE=${MODULE_FILE}" >> "$GITHUB_ENV"
-          echo "MINPBXVER=$(jq -r '.min_pbx_version // "1"' module.json)" >> "$GITHUB_ENV"
-
-      - name: Upload to files.miko.ru (WebDAV) and share
-        id: upload
-        working-directory: dist
-        run: |
-          set -euo pipefail
-          path=""
-          IFS='/' read -ra PARTS <<< "${WEBDAV_DIR}"
-          for part in "${PARTS[@]}"; do
-            [ -z "$part" ] && continue
-            path="${path}/${part}"
-            curl -sS -u "${OWNCLOUD_AUTH}" -X MKCOL "${WEBDAV_ROOT}${path}" > /dev/null || true
-          done
-          curl -fsS -u "${OWNCLOUD_AUTH}" -T "${MODULE_FILE}" "${WEBDAV_ROOT}${WEBDAV_DIR}/"
-          xml=$(curl -sS "${SHARE_API_URL}" -k -u "${OWNCLOUD_AUTH}" -X POST --data "path=${WEBDAV_DIR}/${MODULE_FILE}&shareType=3")
-          url=$(echo "$xml" | xpath -e "/ocs/data/url/text()" 2>/dev/null || true)
-          [ -n "$url" ] || { echo "::error::failed to create a share for ${MODULE_FILE}"; exit 1; }
-          echo "link=${url}/download" >> "$GITHUB_OUTPUT"
-          echo "LINK = ${url}/download"
-
-      - name: Register the release on lic.miko.ru
-        working-directory: dist
-        env:
-          LINK: ${{ steps.upload.outputs.link }}
-        run: |
-          set -euo pipefail
-          # Changelog: commit subjects since the previous published tag (or the last 30 commits)
-          prev=$(git -C .. describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-          if [ -n "$prev" ]; then range=("${prev}..HEAD"); else range=(-30); fi
-          git -C .. log --no-merges --format='- %s' "${range[@]}" > changelog.md
-          CHANGELOG_ENC=$(jq -rn --arg v "$(cat changelog.md)" '$v|@uri')
-          MD5=$(md5sum "${MODULE_FILE}" | awk '{print $1}')
-          SIZE=$(stat -c%s "${MODULE_FILE}")
-          jq -n --arg GUID "${MODULE_ID}" --arg VERSION "${VERSION}" --arg MINPBXVER "${MINPBXVER}" \
-                --arg CHANGELOG "${CHANGELOG_ENC}" --arg RELEASENOW "${RELEASE_NOW}" \
-                --arg LINK "${LINK}" --arg MD5 "$MD5" --arg SIZE "$SIZE" --arg NAME "${MODULE_FILE}" \
-                --arg ORIGINALPATH "${WEBDAV_DIR}/${MODULE_FILE}" \
-            '{GUID:$GUID, VERSION:$VERSION, MINPBXVER:$MINPBXVER, CHANGELOG:$CHANGELOG, RELEASENOW:$RELEASENOW,
-              LINK:$LINK, MD5:$MD5, SIZE:$SIZE, NAME:$NAME, ORIGINALPATH:$ORIGINALPATH}' > post.json
-          jq 'del(.CHANGELOG)' post.json
-          requestTime=$(date +%s)
-          API_HASH=$(echo -n "${requestTime}${MIKO_LIC_VENDOR_ID}${MIKO_LIC_API_KEY}" | sha512sum | awk '{print $1}' | tr -d '\n')
-          result=$(curl -k -sS -X POST "${MIKO_LIC_HOST}/restapi/v1/addNewRelease" \
-            -H "API_ID: ${MIKO_LIC_VENDOR_ID}" -H "API_TIME: ${requestTime}" -H "API_HASH: ${API_HASH}" \
-            -H "Content-Type: application/json; charset=utf-8" -d @post.json)
-          echo "Release API response: $result"
-          grep -qiE 'ok|success' <<< "$result" || { echo "::error::release registration failed"; exit 1; }
-
-      - name: Tag the published version
-        run: |
-          git tag "v${VERSION}" "${GITHUB_SHA}"
-          git push origin "v${VERSION}"

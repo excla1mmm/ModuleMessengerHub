@@ -4,27 +4,19 @@ The module is free and open source (GPL-3.0-or-later). It will be published thro
 [mikopbx/module-applications](https://github.com/mikopbx/module-applications) — notes from reading that repository on
 21.11.2026 (rules 0.3.0, schema v1; the process is a pilot, TERMS/PUBLISHER_AGREEMENT are still drafts).
 
-## Publishing from GitHub (same scheme as the owner's GitLab modules)
+## Publishing from GitHub
 
-`develop` — tests and a package on every push. `master` — the same, then the `publish` job of `.github/workflows/ci.yml`
-does what `infrastructure/ci-templates/module-publish.yml` does in GitLab:
-
-1. uploads `ModuleMessengerHub.1.<run>.zip` to `files.miko.ru` over WebDAV (`/update.miko.ru/MikoPBXPlugins/ModuleMessengerHub`)
-   and creates a public share link;
-2. registers the release on `lic.miko.ru` (`/restapi/v1/addNewRelease`, GUID `ModuleMessengerHub`, `MINPBXVER` from
-   `module.json`, changelog = commit subjects since the previous `v*` tag);
-3. tags the commit `v<version>`.
-
-Repository secrets (Settings → Secrets and variables → Actions), same names as in GitLab:
-`OWNCLOUD_AUTH`, `WEBDAV_ROOT`, `SHARE_API_URL`, `MIKO_LIC_HOST`, `MIKO_LIC_VENDOR_ID`, `MIKO_LIC_API_KEY`.
-Repository variable `RELEASE_NOW` (optional): `false` (default) registers a prerelease that is promoted in the vendor
-cabinet, `true` makes it visible to clients at once. Secrets reach only the `publish` job, which runs only on a push to
-`master` (never on pull requests).
+`.github/workflows/publish.yml` calls the shared public workflow
+`mikopbx/.github-workflows/.github/workflows/extension-publish-public.yml` (the repository stays here):
+`develop` → development build as a GitHub prerelease; `master` → GitHub release with the ZIP, then the release asset URL
+is registered on the MikoPBX release server (`addNewRelease`, prerelease until promoted in the vendor cabinet).
+Repository secrets — only the publisher keys: `MIKO_LIC_REST_VENDOR_ID`, `MIKO_LIC_REST_API_KEY`, `MIKO_LIC_HOSTNAME`.
+`.github/workflows/ci.yml` stays for tests and the package check and publishes nothing.
 
 ## What CI does here
 
 `.github/workflows/ci.yml`: on every push/PR to `develop` and `master` — `php -l`, `php Tests/run-all.php`,
-`scripts/package-module.sh` → the zip as a workflow artifact (version `1.<run number>`). On `master` it also publishes (section above).
+`scripts/package-module.sh` → the zip as a workflow artifact (version `1.<run number>`). **It publishes nothing.**
 The shared `mikopbx/.github-workflows/extension-publish.yml` used by MIKO modules uploads to releases.mikopbx.com on
 `master` with MIKO secrets — do not use it here.
 
