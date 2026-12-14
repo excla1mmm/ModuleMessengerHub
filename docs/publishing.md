@@ -10,7 +10,7 @@ The module is free and open source (GPL-3.0-or-later). It will be published thro
 `mikopbx/.github-workflows/.github/workflows/extension-publish-public.yml` (the repository stays here):
 `develop` → development build as a GitHub prerelease; `master` → GitHub release with the ZIP, then the release asset URL
 is registered on the MikoPBX release server (`addNewRelease`, prerelease until promoted in the vendor cabinet).
-Repository secrets — only the publisher keys: `MIKO_LIC_REST_VENDOR_ID`, `MIKO_LIC_REST_API_KEY`, `MIKO_LIC_HOSTNAME`.
+Repository secrets — only the publisher keys: `MIKO_LIC_REST_VENDOR_ID`, `MIKO_LIC_REST_API_KEY`.
 `.github/workflows/ci.yml` stays for tests and the package check and publishes nothing.
 
 ## What CI does here
